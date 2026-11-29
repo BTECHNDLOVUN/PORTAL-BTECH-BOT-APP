@@ -404,21 +404,21 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                             painter = painterResource(id = R.drawable.btech_logo),
                             contentDescription = stringResource(id = R.string.app_name),
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(136.dp),
+                            modifier = Modifier.size(118.dp),
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = Color(0xFF0E1B3A))) {
-                                    append("BTECH ")
+                                    append("HAPPY ")
                                 }
                                 withStyle(SpanStyle(color = Color(0xFF5438EE))) {
-                                    append("FINANCE")
+                                    append("TRADING")
                                 }
                             },
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 2.sp,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.6.sp,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Visible,

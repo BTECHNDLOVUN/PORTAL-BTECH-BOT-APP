@@ -1742,7 +1742,7 @@ object WebTerminalScripts {
                   return {
                     done: true,
                     ok: false,
-                    msg: 'Web Terminal reported: "' + errTxt.slice(0, 220) + '"\nURL: ' + (window.location.href || '')
+                    msg: 'Login error: "' + errTxt.slice(0, 220) + '"'
                   };
                 }
 
@@ -1779,13 +1779,13 @@ object WebTerminalScripts {
                       return {
                         done: true,
                         ok: false,
-                        msg: "The web terminal could not reach your broker's server. Check the server name and the broker's own terminal URL.\n\nTerminal text: \"" + snippet + "\"\nURL: " + curUrl
+                        msg: "Could not reach your broker's server. Check your server name and internet connection.\n\nDetail: \"" + snippet + "\""
                       };
                     }
                     return {
                       done: true,
                       ok: false,
-                      msg: 'Web Terminal reported: "' + snippet + '"\nURL: ' + curUrl
+                      msg: 'Login error: "' + snippet + '"'
                     };
                   }
                 }
@@ -1803,7 +1803,7 @@ object WebTerminalScripts {
                   return {
                     done: true,
                     ok: false,
-                    msg: 'Broker terminal showed a Cloudflare verification challenge.\nTerminal text: "' + (document.title || 'Just a moment') + '"\nURL: ' + (window.location.href || '')
+                    msg: 'Broker server requested security verification ("' + (document.title || 'Verification required') + '"). Please try again.'
                   };
                 }
 
@@ -1836,18 +1836,17 @@ object WebTerminalScripts {
                 }
 
                 if (submitted && (attempts - submittedAtAttempt) >= 24 && passwordInput) {
-                  const visibleSample = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 4).join(' | ').slice(0, 200);
                   return {
                     done: true,
                     ok: false,
-                    msg: 'Web Terminal still shows the login form after submitting.\nTerminal text: "' + (visibleSample || 'Login dialog visible') + '"\nURL: ' + (window.location.href || '')
+                    msg: 'Authentication could not be completed. Please verify your login, password, and server name.'
                   };
                 }
 
                 const hasVerifiedSession = hasVerifiedAccountSession(rawText, lower, PLATFORM);
 
                 if (!passwordInput && !hasAccountsPicker && !isReconnectPrompt && !isStillConnecting && hasVerifiedSession) {
-                  return { done: true, ok: true, msg: 'Authenticated on ' + PLATFORM + ' web terminal (' + SERVER + ')' };
+                  return { done: true, ok: true, msg: 'Authenticated on ' + PLATFORM + ' (' + SERVER + ')' };
                 }
 
                 return { done: false, lower: lower };

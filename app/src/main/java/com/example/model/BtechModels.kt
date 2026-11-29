@@ -1,5 +1,8 @@
 package com.example.model
 
+import androidx.annotation.DrawableRes
+import com.example.R
+
 enum class PlatformType(val label: String) {
     MT5("MT5"),
     MT4("MT4"),
@@ -91,6 +94,7 @@ data class BrokerInfo(
     val summary: String,
     val mt5Servers: List<BrokerServer>,
     val defaultMt4TerminalUrl: String = "",
+    @DrawableRes val logoResId: Int? = null,
 )
 
 data class SavedAccount(
@@ -432,9 +436,9 @@ object BtechRoutes {
 
 object BrokerCatalog {
     const val METAQUOTES_MT5_URL = "https://trade.metatrader5.com"
-    const val METAQUOTES_MT4_URL = "https://metatraderweb.app/trade"
+    const val METAQUOTES_MT4_URL = "https://metatraderweb.app"
     const val JUSTMARKETS_MT5_URL = "https://live.justmarkets.com"
-    const val JUSTMARKETS_MT4_WEB_URL = "https://metatraderweb.app/trade"
+    const val JUSTMARKETS_MT4_WEB_URL = "https://metatraderweb.app"
 
     val markets = listOf(
         // Gold (XAUUSD / GOLD) + JustMarkets & common broker suffixes
@@ -530,7 +534,7 @@ object BrokerCatalog {
             id = "JustMarkets",
             logo = "JM",
             name = "JustMarkets",
-            summary = "MT5: live.justmarkets.com · MT4: metatraderweb.app",
+            summary = "MT5 & MT4 · Forex, Metals, Indices & Crypto",
             mt5Servers = listOf(
                 BrokerServer("jm-live", "JustMarkets-Live", "Live", JUSTMARKETS_MT5_URL, isUrlVerified = true),
                 BrokerServer("jm-live2", "JustMarkets-Live2", "Live", JUSTMARKETS_MT5_URL, isUrlVerified = true),
@@ -544,64 +548,164 @@ object BrokerCatalog {
                 BrokerServer("jm-demo7", "JustMarkets-Demo7", "Demo", JUSTMARKETS_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_justmarkets,
         ),
         BrokerInfo(
             id = "MetaQuotes",
             logo = "5",
             name = "MetaQuotes",
-            summary = "MetaQuotes-Demo · Official MetaQuotes web terminal",
+            summary = "MetaQuotes-Demo · Official MT5 & MT4",
             mt5Servers = listOf(
                 BrokerServer("mq-demo", "MetaQuotes-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_metaquotes,
         ),
         BrokerInfo(
             id = "Exness",
             logo = "ex",
             name = "Exness",
-            summary = "Requires broker's own WebTrader URL",
+            summary = "MT5 & MT4 · Standard, Raw & Trial Accounts",
             mt5Servers = listOf(
-                BrokerServer("exness-mt5-trial", "Exness-MT5Trial", "Demo", "", isUrlVerified = false),
-                BrokerServer("exness-mt5-real", "Exness-MT5Real", "Live", "", isUrlVerified = false),
+                BrokerServer("exness-mt5-trial", "Exness-MT5Trial", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("exness-mt5-real", "Exness-MT5Real", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_exness,
         ),
         BrokerInfo(
             id = "HF Markets",
             logo = "HF",
             name = "HF Markets",
-            summary = "Requires broker's own WebTrader URL",
+            summary = "MT5 & MT4 · HFM Live & Demo Accounts",
             mt5Servers = listOf(
-                BrokerServer("hfm-demo", "HFMarketsSV-Demo", "Demo", "", isUrlVerified = false),
-                BrokerServer("hfm-live", "HFMarketsSV-Live", "Live", "", isUrlVerified = false),
+                BrokerServer("hfm-demo", "HFMarketsSV-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("hfm-live", "HFMarketsSV-Live", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_hf_markets,
         ),
         BrokerInfo(
             id = "JP Markets",
             logo = "JP",
             name = "JP Markets",
-            summary = "Requires broker's own WebTrader URL",
+            summary = "MT5 & MT4 · Live & Demo Accounts",
             mt5Servers = listOf(
-                BrokerServer("jp-demo", "JPMarkets-Demo", "Demo", "", isUrlVerified = false),
-                BrokerServer("jp-live", "JPMarkets-Live", "Live", "", isUrlVerified = false),
+                BrokerServer("jp-demo", "JPMarkets-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("jp-live", "JPMarkets-Live", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_jp_markets,
         ),
         BrokerInfo(
             id = "Weltrade",
             logo = "W",
             name = "Weltrade",
-            summary = "Requires broker's own WebTrader URL",
+            summary = "MT5 & MT4 · Real & Demo Accounts",
             mt5Servers = listOf(
-                BrokerServer("wt-demo", "Weltrade-Demo", "Demo", "", isUrlVerified = false),
-                BrokerServer("wt-live", "Weltrade-Real", "Live", "", isUrlVerified = false),
+                BrokerServer("wt-demo", "Weltrade-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("wt-live", "Weltrade-Real", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
             ),
             defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_weltrade,
+        ),
+        BrokerInfo(
+            id = "XM Global",
+            logo = "XM",
+            name = "XM Global",
+            summary = "MT5 & MT4 · XMGlobal Standard, Ultra Low & Demo",
+            mt5Servers = listOf(
+                BrokerServer("xm-mt5", "XMGlobal-MT5", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("xm-mt5-2", "XMGlobal-MT5 2", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("xm-mt5-3", "XMGlobal-MT5 3", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("xm-mt5-5", "XMGlobal-MT5 5", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("xm-mt5-7", "XMGlobal-MT5 7", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_xm_global,
+        ),
+        BrokerInfo(
+            id = "RoboForex",
+            logo = "RF",
+            name = "RoboForex",
+            summary = "MT5 & MT4 · Pro, ECN & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("rf-pro", "RoboForex-Pro", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("rf-ecn", "RoboForex-ECN", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("rf-demo", "RoboForex-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("rf-demopro", "RoboForex-DemoPro", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_roboforex,
+        ),
+        BrokerInfo(
+            id = "OctaFX",
+            logo = "OC",
+            name = "OctaFX",
+            summary = "MT5 & MT4 · Octa Real & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("octa-real", "OctaFX-Real", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("octa-demo", "OctaFX-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("octamarkets-real", "OctaMarkets-Real", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("octamarkets-demo", "OctaMarkets-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_octafx,
+        ),
+        BrokerInfo(
+            id = "TFC",
+            logo = "TFC",
+            name = "TFC",
+            summary = "MT5 & MT4 · Live & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("tfc-live", "TFC-Live", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("tfc-demo", "TFC-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_tfc,
+        ),
+        BrokerInfo(
+            id = "Space Markets",
+            logo = "SM",
+            name = "Space Markets",
+            summary = "MT5 & MT4 · Live & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("sm-live", "SpaceMarkets-Live", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("sm-demo", "SpaceMarkets-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_space_markets,
+        ),
+        BrokerInfo(
+            id = "Headway",
+            logo = "HW",
+            name = "Headway",
+            summary = "MT5 & MT4 · Live & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("hw-live", "Headway-Live", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("hw-demo", "Headway-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_headway,
+        ),
+        BrokerInfo(
+            id = "Deriv",
+            logo = "DV",
+            name = "Deriv",
+            summary = "MT5 & MT4 · Derived, Financial & Demo Accounts",
+            mt5Servers = listOf(
+                BrokerServer("deriv-server", "Deriv-Server", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("deriv-server-02", "Deriv-Server-02", "Live", METAQUOTES_MT5_URL, isUrlVerified = true),
+                BrokerServer("deriv-demo", "Deriv-Demo", "Demo", METAQUOTES_MT5_URL, isUrlVerified = true),
+            ),
+            defaultMt4TerminalUrl = METAQUOTES_MT4_URL,
+            logoResId = R.drawable.broker_deriv,
         ),
     )
 
-    fun findBroker(name: String): BrokerInfo? = brokers.firstOrNull { it.name == name }
+    fun findBroker(name: String): BrokerInfo? = brokers.firstOrNull {
+        it.name.equals(name, ignoreCase = true) || it.id.equals(name, ignoreCase = true)
+    }
 
     fun isGenericTerminalUrl(url: String): Boolean {
         val normalized = url.trim().lowercase()
@@ -685,9 +789,157 @@ object BrokerCatalog {
         }
     }
 
+    fun resolveDefaultTerminalUrl(
+        brokerName: String,
+        platform: PlatformType,
+        serverName: String,
+        fallbackServerUrl: String = "",
+    ): String {
+        if (platform == PlatformType.MT4) return METAQUOTES_MT4_URL
+        if (brokerName.equals("JustMarkets", ignoreCase = true)) return JUSTMARKETS_MT5_URL
+        if (brokerName.equals("Exness", ignoreCase = true)) {
+            val match = Regex("(?i)mt5(trial|real)\\d*").find(serverName.trim())
+            if (match != null) {
+                return "https://${match.value.lowercase()}.exwebterm.com"
+            }
+        }
+        return fallbackServerUrl.ifBlank { METAQUOTES_MT5_URL }
+    }
+
     fun sanitizeTerminalUrlForDisplay(url: String): String {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return ""
         return trimmed.substringBefore("#").substringBefore("?")
+    }
+}
+
+enum class AuthFailureReason(
+    val title: String,
+    val buttonText: String,
+) {
+    NO_INTERNET("No Internet Connection", "TRY AGAIN"),
+    INVALID_CREDENTIALS("Wrong Login or Password", "PUT VALID LOGIN DETAILS"),
+    INVALID_SERVER("Server Not Reached", "CHECK SERVER NAME"),
+    TIMEOUT("Connection Timed Out", "TRY AGAIN"),
+    SERVER_UNREACHABLE("Broker Server Unavailable", "TRY AGAIN"),
+    SECURITY_CHECK("Verification Required", "TRY AGAIN"),
+    UNKNOWN("Authentication Failed", "TRY AGAIN"),
+}
+
+data class ClassifiedAuthError(
+    val reason: AuthFailureReason,
+    val message: String,
+)
+
+object AuthErrorClassifier {
+    fun stripRawUrls(text: String): String {
+        return text
+            .replace(Regex("(?i)\\bURL:\\s*\\S+"), "")
+            .replace(Regex("(?i)https?://\\S+"), "")
+            .replace(Regex("\\s*\\(net::[A-Z0-9_]+\\)\\s*"), " ")
+            .replace(Regex("(?i)\\s*on\\s*\\."), ".")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+            .trimEnd('.')
+            .let { if (it.isBlank()) "" else if (it.endsWith(".") || it.endsWith("!") || it.endsWith("?")) it else "$it." }
+    }
+
+    fun classify(
+        rawMessage: String,
+        isOnline: Boolean = true,
+        server: String = "",
+        broker: String = "",
+        platform: String = "",
+    ): ClassifiedAuthError {
+        val lower = rawMessage.lowercase()
+        val targetLabel = listOf(broker.trim(), platform.trim()).filter { it.isNotBlank() }.joinToString(" ")
+        val serverLabel = server.trim()
+
+        if (!isOnline ||
+            lower.contains("err_internet_disconnected") ||
+            lower.contains("internet_disconnected") ||
+            lower.contains("err_network_changed") ||
+            lower.contains("err_address_unreachable") ||
+            lower.contains("no internet") ||
+            lower.contains("offline")
+        ) {
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.NO_INTERNET,
+                message = "No internet connection. Please turn on Wi-Fi or mobile data and try again.",
+            )
+        }
+
+        if (lower.contains("invalid account or password") ||
+            lower.contains("invalid account") ||
+            lower.contains("invalid login") ||
+            lower.contains("invalid password") ||
+            lower.contains("wrong password") ||
+            lower.contains("incorrect login") ||
+            lower.contains("authorization failed") ||
+            lower.contains("invalid credentials") ||
+            lower.contains("account disabled") ||
+            lower.contains("trade is disabled")
+        ) {
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.INVALID_CREDENTIALS,
+                message = "Wrong login or trading password. Please check your account number and password and try again.",
+            )
+        }
+
+        if (lower.contains("server not found") ||
+            lower.contains("invalid server") ||
+            lower.contains("connection closed or not established") ||
+            lower.contains("network connection failed")
+        ) {
+            val serverHint = if (serverLabel.isNotBlank()) " \"$serverLabel\"" else ""
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.INVALID_SERVER,
+                message = "Could not connect to server$serverHint. Please verify the exact server name and try again.",
+            )
+        }
+
+        if (lower.contains("timed out") ||
+            lower.contains("err_timed_out") ||
+            lower.contains("err_connection_timed_out")
+        ) {
+            val viaBroker = if (targetLabel.isNotBlank()) " to $targetLabel" else ""
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.TIMEOUT,
+                message = "Connection timed out while connecting$viaBroker. Check your internet connection or VPN and try again.",
+            )
+        }
+
+        if (lower.contains("cloudflare") ||
+            lower.contains("security verification") ||
+            lower.contains("verify you are human")
+        ) {
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.SECURITY_CHECK,
+                message = "Your broker requested a security verification check. Please try again in a moment.",
+            )
+        }
+
+        if (lower.contains("err_name_not_resolved") ||
+            lower.contains("err_connection_refused") ||
+            lower.contains("err_connection_reset") ||
+            lower.contains("err_failed") ||
+            lower.contains("http 4") ||
+            lower.contains("http 5") ||
+            lower.contains("ssl certificate") ||
+            lower.contains("cannot reach")
+        ) {
+            return ClassifiedAuthError(
+                reason = AuthFailureReason.SERVER_UNREACHABLE,
+                message = "Unable to reach the broker server right now. Check your internet connection or try again shortly.",
+            )
+        }
+
+        val cleaned = stripRawUrls(rawMessage)
+        return ClassifiedAuthError(
+            reason = AuthFailureReason.UNKNOWN,
+            message = cleaned.ifBlank {
+                "Authentication could not be completed. Please check your internet connection, login, password, and server name."
+            },
+        )
     }
 }

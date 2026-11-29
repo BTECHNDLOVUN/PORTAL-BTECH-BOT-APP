@@ -1173,9 +1173,9 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                         )
                         _status.value = _status.value.copy(
                             isLoading = false,
-                            lastError = "$desc ($safeUrl)",
+                            lastError = desc,
                         )
-                        finishAuthWithError("Cannot reach web terminal ($desc).\nURL: $safeUrl")
+                        finishAuthWithError("Cannot reach server ($desc).")
                         finishTradeWithError("Cannot reach web terminal ($desc) at $safeUrl.")
                     } else {
                         android.util.Log.d("BtechWebView", "Subresource error ($safeUrl): $desc")
@@ -1193,7 +1193,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                         val safeUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(failingUrl)
                         val isMain = request?.isForMainFrame == true
                         if (isMain) {
-                            val msg = "Broker terminal returned HTTP $code (${errorResponse.reasonPhrase.ifBlank { "Error" }}).\nURL: $safeUrl"
+                            val msg = "Broker server returned HTTP $code (${errorResponse.reasonPhrase.ifBlank { "Error" }})."
                             OverlayStateBus.appendLog(
                                 "WebView HTTP $code (url=$safeUrl)",
                                 isError = true,
@@ -1202,7 +1202,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                                 isLoading = false,
                                 lastError = msg,
                             )
-                            finishAuthWithError("$msg\nTap 'Inspect Live Web Terminal' to verify the endpoint.")
+                            finishAuthWithError(msg)
                         } else {
                             android.util.Log.d("BtechWebView", "Subresource HTTP $code ($safeUrl)")
                         }
@@ -1222,7 +1222,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                     val failHost = runCatching { android.net.Uri.parse(failingUrl).host }.getOrNull()
                     val isMainHost = failingUrl == mainUrl || (mainHost != null && mainHost.equals(failHost, ignoreCase = true))
                     if (isMainHost) {
-                        val msg = "SSL certificate error (primaryError=${error?.primaryError}) connecting to $safeUrl"
+                        val msg = "SSL certificate error while connecting to your broker server."
                         OverlayStateBus.appendLog("WebView SSL error ($safeUrl): primaryError=${error?.primaryError}", isError = true)
                         _status.value = _status.value.copy(isLoading = false, lastError = msg)
                         finishAuthWithError(msg)
@@ -1246,7 +1246,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                         "WebView renderer restarted with software fallback",
                         isError = true,
                     )
-                    finishAuthWithError("Web Terminal renderer restarted; please try connecting again.")
+                    finishAuthWithError("Connection session restarted; please try connecting again.")
                     finishTradeWithError("Web Terminal renderer restarted; retry simulation.")
                     return true
                 }
@@ -1612,9 +1612,9 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
             pendingAuthCallback = onResult
             val safeDisplayUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(terminalUrl)
             OverlayStateBus.updateSnapshot {
-                it.copy(statusDetail = "Connecting to $safeDisplayUrl...")
+                it.copy(statusDetail = "Verifying ${platform.label} login credentials...")
             }
-            OverlayStateBus.appendLog("Loading ${platform.label} Web Terminal: $safeDisplayUrl")
+            OverlayStateBus.appendLog("Connecting ${platform.label} session ($safeDisplayUrl)")
 
             val runScript = {
                 if (pendingAuthCallback != null) {
@@ -1656,9 +1656,8 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                     }
                     val pct = _status.value.progress
                     val errHint = _status.value.lastError?.let { " ($it)" } ?: ""
-                    val safeDisplayUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(terminalUrl)
                     finishAuthWithError(
-                        "Connection timed out after ${AUTH_TIMEOUT_MS / 1000}s at $pct% on $safeDisplayUrl$errHint. Check internet/VPN or tap 'View Live WebView' to sign in directly."
+                        "Connection timed out after ${AUTH_TIMEOUT_MS / 1000}s at $pct%$errHint. Check your internet connection, login, password, and server name, then try again."
                     )
                 }
             }

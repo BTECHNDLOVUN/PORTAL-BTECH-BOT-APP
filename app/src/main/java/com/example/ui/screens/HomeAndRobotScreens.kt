@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +60,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.service.OverlayStateBus
+import com.example.ui.components.AnimatedSuccessCheckIcon
 import com.example.ui.components.BtechCard
 import com.example.ui.components.BtechPrimaryButton
 import com.example.ui.components.BtechSecondaryButton
@@ -224,6 +231,8 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Robot Summary Card
+            val density = LocalDensity.current
+            val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
             BtechCard(padding = PaddingValues(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
@@ -233,7 +242,17 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .border(2.dp, extra.line, CircleShape),
+                            .border(2.dp, extra.line, CircleShape)
+                            .onGloballyPositioned { coords ->
+                                val bounds = coords.boundsInWindow()
+                                if (bounds.width > 0f && bounds.height > 0f) {
+                                    OverlayStateBus.updateRobotAvatarAnchor(
+                                        centerX = bounds.center.x,
+                                        centerY = bounds.center.y,
+                                        statusBarTopPx = statusBarTopPx,
+                                    )
+                                }
+                            },
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -517,15 +536,7 @@ fun AddRobotScreen(
                 onBack()
             },
             icon = {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(extra.greenContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = extra.green)
-                }
+                AnimatedSuccessCheckIcon(modifier = Modifier.size(64.dp))
             },
             title = { Text("Authentication Successful", fontWeight = FontWeight.Bold) },
             text = {

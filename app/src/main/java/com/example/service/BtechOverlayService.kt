@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class BtechOverlayService : Service() {
@@ -418,8 +419,17 @@ class BtechOverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (resources.displayMetrics.widthPixels - outerSizePx - (7 * density).toInt())
-            y = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+            val anchor = OverlayStateBus.robotAvatarAnchor
+            val maxX = (resources.displayMetrics.widthPixels - outerSizePx).coerceAtLeast(0)
+            val maxY = (resources.displayMetrics.heightPixels - outerSizePx).coerceAtLeast(0)
+            val initialCenterX = anchor?.centerX ?: (56f * density)
+            val initialCenterY = if (anchor != null) {
+                anchor.centerY - anchor.statusBarTopPx
+            } else {
+                resources.displayMetrics.heightPixels * 0.56f
+            }
+            x = (initialCenterX - outerSizePx / 2f).roundToInt().coerceIn(0, maxX)
+            y = (initialCenterY - outerSizePx / 2f).roundToInt().coerceIn(0, maxY)
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop

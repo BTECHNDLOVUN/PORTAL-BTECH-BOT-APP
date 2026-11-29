@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,16 +58,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.AuthFailureReason
 import com.example.model.BrokerCatalog
 import com.example.model.BrokerInfo
 import com.example.model.PlatformType
+import com.example.ui.components.AnimatedFailureCrossIcon
+import com.example.ui.components.AnimatedSuccessCheckIcon
 import com.example.ui.components.BtechCard
 import com.example.ui.components.BtechPrimaryButton
 import com.example.ui.components.BtechSecondaryButton
@@ -152,15 +159,25 @@ private fun BrokerRow(broker: BrokerInfo, onClick: () -> Unit) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(extra.surface3),
+                    .background(extra.surface3)
+                    .border(1.dp, extra.line, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = broker.logo,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.sp,
-                )
+                if (broker.logoResId != null) {
+                    Image(
+                        painter = painterResource(id = broker.logoResId),
+                        contentDescription = "${broker.name} logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = broker.logo,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -215,7 +232,7 @@ fun BrokerLoginScreen(
 
         PageHeader(
             title = state.selectedBroker,
-            subtitle = "Connect your account once. BTECH loads your broker Web Terminal in the background to verify credentials.",
+            subtitle = "Connect your trading account once to enable automated execution.",
         )
 
         // Platform Toggle: MT5 ACCOUNT | MT4 ACCOUNT
@@ -290,15 +307,26 @@ fun BrokerLoginScreen(
                 Box(
                     modifier = Modifier
                         .size(56.dp)
-                        .clip(CircleShape)
-                        .background(extra.accentSoft),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(extra.accentSoft)
+                        .border(1.dp, extra.line, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalance,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    val brokerLogoRes = broker?.logoResId
+                    if (brokerLogoRes != null) {
+                        Image(
+                            painter = painterResource(id = brokerLogoRes),
+                            contentDescription = "${state.selectedBroker} logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalance,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -308,7 +336,7 @@ fun BrokerLoginScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Invalid logins fail safely and ask for valid details. Authenticated sessions are reused for simulated trades.",
+                    text = "Enter your login, password, and server details to connect your account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = extra.muted,
                     textAlign = TextAlign.Center,
@@ -387,9 +415,8 @@ fun BrokerLoginScreen(
                                 onDismissRequest = { serverMenuExpanded = false },
                             ) {
                                 mt5Servers.forEach { srv ->
-                                    val tag = if (srv.isUrlVerified) "verified" else "unverified URL"
                                     DropdownMenuItem(
-                                        text = { Text("${srv.name} (${srv.environment} · $tag)") },
+                                        text = { Text("${srv.name} (${srv.environment})") },
                                         onClick = {
                                             onServerIdChange(srv.id)
                                             serverMenuExpanded = false
@@ -403,7 +430,7 @@ fun BrokerLoginScreen(
                             value = state.mt5ServerInput,
                             onValueChange = onMt5ServerChange,
                             label = { Text("MT5 SERVER NAME (EDITABLE)") },
-                            placeholder = { Text("e.g. JustMarkets-Demo or JMarkets-Demo") },
+                            placeholder = { Text("e.g. JustMarkets-Demo or XMGlobal-MT5") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -415,8 +442,8 @@ fun BrokerLoginScreen(
                     OutlinedTextField(
                         value = state.mt4ServerInput,
                         onValueChange = onMt4ServerChange,
-                        label = { Text("MT4 SERVER") },
-                        placeholder = { Text("Enter exact MT4 server name") },
+                        label = { Text("MT4 SERVER (EDITABLE)") },
+                        placeholder = { Text("Enter your broker's MT4 server name") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -425,166 +452,12 @@ fun BrokerLoginScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                val effectiveUrl = state.customTerminalUrl.ifBlank { resolvedTerminalUrl.orEmpty() }
-                val urlMismatch = BrokerCatalog.isUrlPlatformMismatch(effectiveUrl, state.selectedPlatform)
-                val showGenericOrEmptyWarning = BrokerCatalog.requiresBrokerOwnUrlWarning(
-                    state.selectedBroker,
-                    effectiveUrl,
-                    state.selectedPlatform,
-                )
-
-                OutlinedTextField(
-                    value = state.customTerminalUrl,
-                    onValueChange = onCustomUrlChange,
-                    label = { Text("TERMINAL URL (REQUIRED)") },
-                    placeholder = {
-                        Text(
-                            when {
-                                state.selectedBroker == "JustMarkets" && state.selectedPlatform == PlatformType.MT5 ->
-                                    "https://live.justmarkets.com"
-                                state.selectedPlatform == PlatformType.MT4 ->
-                                    "https://metatraderweb.app/trade"
-                                else -> "https://webtrader.yourbroker.com"
-                            }
-                        )
-                    },
-                    singleLine = true,
-                    isError = showGenericOrEmptyWarning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("terminal_url_input"),
-                    shape = RoundedCornerShape(10.dp),
-                )
-
-                if (state.selectedBroker == "JustMarkets") {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val jmTargetUrl = if (state.selectedPlatform == PlatformType.MT5) {
-                        BrokerCatalog.JUSTMARKETS_MT5_URL
-                    } else {
-                        BrokerCatalog.METAQUOTES_MT4_URL
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = { onCustomUrlChange(jmTargetUrl) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (state.customTerminalUrl == jmTargetUrl) extra.accentSoft else extra.surface2,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ),
-                        ) {
-                            Text(
-                                if (state.selectedPlatform == PlatformType.MT5) {
-                                    "Use JustMarkets MT5 (live.justmarkets.com)"
-                                } else {
-                                    "Use JustMarkets MT4 (metatraderweb.app)"
-                                },
-                                fontSize = 10.sp,
-                            )
-                        }
-                    }
-                } else if (state.selectedBroker == "MetaQuotes") {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    val mqUrl = if (state.selectedPlatform == PlatformType.MT5) {
-                        BrokerCatalog.METAQUOTES_MT5_URL
-                    } else {
-                        BrokerCatalog.METAQUOTES_MT4_URL
-                    }
-                    Button(
-                        onClick = { onCustomUrlChange(mqUrl) },
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (state.customTerminalUrl == mqUrl) extra.accentSoft else extra.surface2,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) {
-                        Text("Fill Official MetaQuotes ${state.selectedPlatform.label} URL", fontSize = 10.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                if (showGenericOrEmptyWarning) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = extra.amberContainer,
-                        border = BorderStroke(1.dp, extra.amber),
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = if (urlMismatch) {
-                                    "Terminal URL does not match ${state.selectedPlatform.label}"
-                                } else {
-                                    "Use your broker's own WebTrader URL"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = extra.amber,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    effectiveUrl.isBlank() ->
-                                        "Enter the exact WebTrader URL from your broker's client area. It is saved per broker for next time."
-                                    urlMismatch && state.selectedPlatform == PlatformType.MT4 ->
-                                        "https://live.justmarkets.com and trade.metatrader5.com are MT5 terminals. For MT4 use https://metatraderweb.app/trade."
-                                    urlMismatch ->
-                                        "metatraderweb.app is an MT4 terminal. Switch platform to MT4 or use your broker's MT5 URL (e.g. https://live.justmarkets.com)."
-                                    else ->
-                                        "Generic MetaQuotes URLs often fail with Network/Authorization errors for third-party brokers. Replace it with your broker's own WebTrader URL."
-                                },
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 14.sp,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = extra.surface2,
-                    border = BorderStroke(1.dp, extra.line),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Target Web Terminal:",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = extra.muted,
-                        )
-                        val displayEffectiveUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(effectiveUrl)
-                        Text(
-                            text = displayEffectiveUrl.ifBlank { "Not set — enter your broker's WebTrader URL above" },
-                            fontSize = 11.sp,
-                            color = if (displayEffectiveUrl.isBlank()) extra.amber else MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(16.dp))
                 BtechPrimaryButton(
-                    text = if (state.isAuthBusy) "AUTHENTICATING IN WEBVIEW..." else "AUTHENTICATE & SAVE ACCOUNT",
+                    text = if (state.isAuthBusy) "AUTHENTICATING ACCOUNT..." else "AUTHENTICATE & SAVE ACCOUNT",
                     onClick = onAuthenticateClick,
                     enabled = !state.isAuthBusy,
                     modifier = Modifier.testTag("authenticate_broker_button"),
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                BtechSecondaryButton(
-                    text = "INSPECT LIVE WEB TERMINAL",
-                    onClick = { onInspectWebTerminal(resolvedTerminalUrl) },
-                    modifier = Modifier.testTag("inspect_web_terminal_button"),
                 )
             }
         }
@@ -597,14 +470,25 @@ fun BrokerLoginScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Authenticating Account") },
+            icon = {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(48.dp),
+                )
+            },
+            title = {
+                Text(
+                    text = "Authenticating Account",
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(14.dp))
                     LinearProgressIndicator(
                         progress = { (pct / 100f).coerceIn(0.05f, 1f) },
                         color = MaterialTheme.colorScheme.primary,
@@ -612,12 +496,8 @@ fun BrokerLoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    val displayUrl = resolvedTerminalUrl
-                        ?.let { BrokerCatalog.sanitizeTerminalUrlForDisplay(it) }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "Web Terminal"
                     Text(
-                        text = "Loading ($pct%) $displayUrl...",
+                        text = "Connecting to ${state.selectedBroker} (${state.selectedPlatform.label}) ($pct%)...",
                         textAlign = TextAlign.Center,
                         color = extra.muted,
                         fontSize = 12.sp,
@@ -632,81 +512,73 @@ fun BrokerLoginScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onInspectWebTerminal(resolvedTerminalUrl) }) {
-                    Text("VIEW LIVE WEBVIEW", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = onCancelAuth,
-                    modifier = Modifier.testTag("cancel_auth_button"),
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text("CANCEL", color = MaterialTheme.colorScheme.primary)
+                    TextButton(
+                        onClick = onCancelAuth,
+                        modifier = Modifier.testTag("cancel_auth_button"),
+                    ) {
+                        Text("CANCEL", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
         )
     }
 
     state.authDialogMessage?.let { msg ->
+        val failureReason = state.authFailureReason ?: AuthFailureReason.UNKNOWN
         AlertDialog(
             onDismissRequest = onDismissAuthResult,
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurface,
             icon = {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (state.authDialogSuccess) extra.greenContainer else extra.redContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (state.authDialogSuccess) Icons.Filled.Check else Icons.Filled.Close,
-                        contentDescription = null,
-                        tint = if (state.authDialogSuccess) extra.green else extra.red,
-                    )
+                if (state.authDialogSuccess) {
+                    AnimatedSuccessCheckIcon(modifier = Modifier.size(64.dp))
+                } else {
+                    AnimatedFailureCrossIcon(modifier = Modifier.size(64.dp))
                 }
             },
             title = {
                 Text(
                     text = if (state.authDialogSuccess) "Account Authenticated" else "Authentication Failed",
                     fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(msg, color = extra.muted, fontSize = 12.sp)
-                    val displayCurUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(webStatus.currentUrl)
-                    if (!state.authDialogSuccess && displayCurUrl.isNotBlank() && !msg.contains(displayCurUrl)) {
-                        Text(
-                            text = "Current URL: $displayCurUrl",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp,
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!state.authDialogSuccess) {
+                        BtechStatusPill(
+                            text = failureReason.title.uppercase(),
+                            containerColor = extra.redContainer,
+                            contentColor = extra.red,
                         )
                     }
+                    Text(
+                        text = msg,
+                        color = extra.muted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
             confirmButton = {
                 BtechPrimaryButton(
-                    text = if (state.authDialogSuccess) "CONTINUE" else "PUT VALID LOGIN DETAILS",
+                    text = if (state.authDialogSuccess) "CONTINUE" else failureReason.buttonText,
                     onClick = {
                         onDismissAuthResult()
                         if (state.authDialogSuccess) onAuthSuccessContinue()
                     },
                 )
-            },
-            dismissButton = {
-                if (!state.authDialogSuccess) {
-                    TextButton(
-                        onClick = {
-                            onDismissAuthResult()
-                            onInspectWebTerminal(resolvedTerminalUrl)
-                        },
-                    ) {
-                        Text("Inspect Web Terminal")
-                    }
-                }
             },
         )
     }
@@ -764,18 +636,29 @@ fun SavedAccountScreen(
         } else {
             BtechCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val savedBroker = BrokerCatalog.findBroker(account.broker)
                     Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(extra.surface3),
+                            .background(extra.surface3)
+                            .border(1.dp, extra.line, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = account.broker.take(2).uppercase(),
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        if (savedBroker?.logoResId != null) {
+                            Image(
+                                painter = painterResource(id = savedBroker.logoResId),
+                                contentDescription = "${account.broker} logo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                text = savedBroker?.logo ?: account.broker.take(2).uppercase(),
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {

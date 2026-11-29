@@ -731,3 +731,176 @@ fun TradeExecutionTrackerCard(
     }
 }
 
+@Composable
+fun AnimatedSuccessCheckIcon(
+    modifier: Modifier = Modifier,
+) {
+    val ringColor = Color(0xFF16A34A)
+    val fillColor = Color(0xFF22C55E).copy(alpha = 0.14f)
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 680,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            ),
+        )
+    }
+
+    val p = progress.value
+    val circleScale = (0.65f + 0.35f * (p / 0.45f).coerceIn(0f, 1f))
+    val arcSweep = (p / 0.65f).coerceIn(0f, 1f) * 360f
+    val checkPhase = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(64.dp),
+    ) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = w * 0.085f
+        val radius = (minOf(w, h) - strokeWidth) / 2f
+
+        drawCircle(
+            color = fillColor,
+            radius = radius * circleScale,
+            center = Offset(w / 2f, h / 2f),
+        )
+
+        drawArc(
+            color = ringColor,
+            startAngle = -90f,
+            sweepAngle = arcSweep,
+            useCenter = false,
+            topLeft = Offset((w - radius * 2f) / 2f, (h - radius * 2f) / 2f),
+            size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = strokeWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+
+        if (checkPhase > 0f) {
+            val start = Offset(w * 0.29f, h * 0.52f)
+            val elbow = Offset(w * 0.44f, h * 0.67f)
+            val end = Offset(w * 0.72f, h * 0.35f)
+
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(start.x, start.y)
+                if (checkPhase <= 0.42f) {
+                    val t = (checkPhase / 0.42f).coerceIn(0f, 1f)
+                    lineTo(
+                        start.x + (elbow.x - start.x) * t,
+                        start.y + (elbow.y - start.y) * t,
+                    )
+                } else {
+                    lineTo(elbow.x, elbow.y)
+                    val t = ((checkPhase - 0.42f) / 0.58f).coerceIn(0f, 1f)
+                    lineTo(
+                        elbow.x + (end.x - elbow.x) * t,
+                        elbow.y + (end.y - elbow.y) * t,
+                    )
+                }
+            }
+            drawPath(
+                path = path,
+                color = ringColor,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+fun AnimatedFailureCrossIcon(
+    modifier: Modifier = Modifier,
+) {
+    val ringColor = Color(0xFFDC2626)
+    val fillColor = Color(0xFFEF4444).copy(alpha = 0.14f)
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 650,
+                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+            ),
+        )
+    }
+
+    val p = progress.value
+    val circleScale = (0.65f + 0.35f * (p / 0.45f).coerceIn(0f, 1f))
+    val arcSweep = (p / 0.62f).coerceIn(0f, 1f) * 360f
+    val crossPhase = ((p - 0.32f) / 0.68f).coerceIn(0f, 1f)
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier.size(64.dp),
+    ) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = w * 0.085f
+        val radius = (minOf(w, h) - strokeWidth) / 2f
+
+        drawCircle(
+            color = fillColor,
+            radius = radius * circleScale,
+            center = Offset(w / 2f, h / 2f),
+        )
+
+        drawArc(
+            color = ringColor,
+            startAngle = -90f,
+            sweepAngle = arcSweep,
+            useCenter = false,
+            topLeft = Offset((w - radius * 2f) / 2f, (h - radius * 2f) / 2f),
+            size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = strokeWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            ),
+        )
+
+        if (crossPhase > 0f) {
+            val tl = Offset(w * 0.34f, h * 0.34f)
+            val br = Offset(w * 0.66f, h * 0.66f)
+            val tr = Offset(w * 0.66f, h * 0.34f)
+            val bl = Offset(w * 0.34f, h * 0.66f)
+
+            val firstStroke = (crossPhase / 0.5f).coerceIn(0f, 1f)
+            drawLine(
+                color = ringColor,
+                start = tl,
+                end = Offset(
+                    tl.x + (br.x - tl.x) * firstStroke,
+                    tl.y + (br.y - tl.y) * firstStroke,
+                ),
+                strokeWidth = strokeWidth,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+
+            val secondStroke = ((crossPhase - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            if (secondStroke > 0f) {
+                drawLine(
+                    color = ringColor,
+                    start = tr,
+                    end = Offset(
+                        tr.x + (bl.x - tr.x) * secondStroke,
+                        tr.y + (bl.y - tr.y) * secondStroke,
+                    ),
+                    strokeWidth = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
+    }
+}
+
+

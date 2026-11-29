@@ -67,6 +67,7 @@ import androidx.core.graphics.toColorInt
 import com.example.R
 import com.example.model.BubbleGlowStyle
 import com.example.service.OverlaySnapshot
+import com.example.service.OverlayStateBus
 import com.example.ui.theme.BtechGreenLight
 import com.example.ui.theme.BtechLightBg
 import com.example.ui.theme.BtechLightLine
@@ -130,8 +131,15 @@ fun BtechFloatingOverlay(
         val maxH = with(density) { maxHeight.toPx() }
 
         val bubbleOuterSizePx = with(density) { 78.dp.toPx() }
-        var bubbleX by remember(maxW) { mutableFloatStateOf((maxW - bubbleOuterSizePx - with(density) { 8.dp.toPx() }).coerceAtLeast(8f)) }
-        var bubbleY by remember(maxH) { mutableFloatStateOf((maxH * 0.62f).coerceIn(80f, (maxH - bubbleOuterSizePx - 120f).coerceAtLeast(80f))) }
+        val anchor = remember { OverlayStateBus.robotAvatarAnchor }
+        var bubbleX by remember(maxW) {
+            val centerX = anchor?.centerX ?: with(density) { 56.dp.toPx() }
+            mutableFloatStateOf((centerX - bubbleOuterSizePx / 2f).coerceIn(4f, (maxW - bubbleOuterSizePx - 4f).coerceAtLeast(4f)))
+        }
+        var bubbleY by remember(maxH) {
+            val centerY = anchor?.centerY ?: (maxH * 0.58f)
+            mutableFloatStateOf((centerY - bubbleOuterSizePx / 2f).coerceIn(32f, (maxH - bubbleOuterSizePx - 88f).coerceAtLeast(32f)))
+        }
 
         val panelWidthDp = 340.dp.coerceAtMost(maxWidth - 24.dp)
         val panelWidthPx = with(density) { panelWidthDp.toPx() }

@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BtechPreferencesRepository
+import com.example.model.AuthErrorClassifier
+import com.example.model.AuthFailureReason
 import com.example.model.BrokerCatalog
 import com.example.model.BrokerSymbolResolver
 import com.example.model.PlatformType
@@ -335,6 +337,10 @@ class RoboTraderDiscoveryTest {
             BrokerCatalog.buildLaunchUrl("https://metatraderweb.app/trade", PlatformType.MT4, "10045", "MetaQuotes-Demo"),
         )
         assertEquals(
+            "https://metatraderweb.app/trade?version=4&login=10045&server=XMGlobal-Real",
+            BrokerCatalog.buildLaunchUrl("https://metatraderweb.app", PlatformType.MT4, "10045", "XMGlobal-Real"),
+        )
+        assertEquals(
             "https://trade.metatrader5.com/terminal?login=20099&server=MetaQuotes-Demo",
             BrokerCatalog.buildLaunchUrl("https://trade.metatrader5.com", PlatformType.MT5, "20099", "MetaQuotes-Demo"),
         )
@@ -350,11 +356,83 @@ class RoboTraderDiscoveryTest {
         // JustMarkets live.justmarkets.com is an MT5 URL — must flag mismatch on MT4 and pass on MT5
         assertTrue(BrokerCatalog.isUrlPlatformMismatch("https://live.justmarkets.com/terminal", PlatformType.MT4))
         assertFalse(BrokerCatalog.isUrlPlatformMismatch("https://live.justmarkets.com/terminal", PlatformType.MT5))
-        // metatraderweb.app is MT4 — must flag mismatch on MT5 and NOT warn on MT4 for JustMarkets
+        // metatraderweb.app is MT4 — must flag mismatch on MT5 and NOT warn on MT4 for ANY broker
         assertTrue(BrokerCatalog.isUrlPlatformMismatch("https://metatraderweb.app/trade", PlatformType.MT5))
         assertFalse(BrokerCatalog.isUrlPlatformMismatch("https://metatraderweb.app/trade", PlatformType.MT4))
         assertFalse(BrokerCatalog.requiresBrokerOwnUrlWarning("JustMarkets", "https://metatraderweb.app/trade", PlatformType.MT4))
         assertTrue(WebTerminalStatus().isDesktopMode)
+
+        val expectedBrokers = listOf(
+            "JustMarkets", "MetaQuotes", "Exness", "HF Markets", "JP Markets", "Weltrade",
+            "XM Global", "RoboForex", "OctaFX", "TFC", "Space Markets", "Headway", "Deriv",
+        )
+        assertEquals(expectedBrokers.size, BrokerCatalog.brokers.size)
+        expectedBrokers.forEach { name ->
+            val broker = BrokerCatalog.findBroker(name)
+            assertNotNull("Missing broker $name", broker)
+            assertNotNull("Missing logoResId for $name", broker!!.logoResId)
+            assertEquals("https://metatraderweb.app", broker.defaultMt4TerminalUrl)
+            assertFalse(BrokerCatalog.requiresBrokerOwnUrlWarning(broker.name, broker.defaultMt4TerminalUrl, PlatformType.MT4))
+            assertTrue("Missing MT5 servers for $name", broker.mt5Servers.isNotEmpty())
+            assertTrue("Missing MT5 terminalUrl for $name", broker.mt5Servers.all { it.terminalUrl.isNotBlank() })
+        }
+
+        assertEquals(
+            "https://mt5trial10.exwebterm.com",
+            BrokerCatalog.resolveDefaultTerminalUrl("Exness", PlatformType.MT5, "Exness-MT5Trial10"),
+        )
+        assertEquals(
+            "https://metatraderweb.app",
+            BrokerCatalog.resolveDefaultTerminalUrl("Deriv", PlatformType.MT4, "Deriv-Demo"),
+        )
+    }
+
+    @Test
+    fun `AuthErrorClassifier distinguishes internet, credentials, server, and timeout reasons without exposing URLs`() {
+        val noNet = AuthErrorClassifier.classify(
+            rawMessage = "Cannot reach web terminal (net::ERR_INTERNET_DISCONNECTED).\nURL: https://mt5trial10.exwebterm.com/",
+            isOnline = false,
+            server = "Exness-MT5Trial10",
+            broker = "Exness",
+            platform = "MT5",
+        )
+        assertEquals(AuthFailureReason.NO_INTERNET, noNet.reason)
+        assertEquals("TRY AGAIN", noNet.reason.buttonText)
+        assertFalse(noNet.message.contains("http"))
+        assertFalse(noNet.message.contains("ERR_"))
+
+        val badCreds = AuthErrorClassifier.classify(
+            rawMessage = "Login error: \"Invalid account or password\"",
+            isOnline = true,
+            server = "JustMarkets-Demo",
+            broker = "JustMarkets",
+            platform = "MT5",
+        )
+        assertEquals(AuthFailureReason.INVALID_CREDENTIALS, badCreds.reason)
+        assertEquals("PUT VALID LOGIN DETAILS", badCreds.reason.buttonText)
+        assertTrue(badCreds.message.contains("Wrong login or trading password"))
+
+        val badServer = AuthErrorClassifier.classify(
+            rawMessage = "Login error: \"Connection closed or not established\"",
+            isOnline = true,
+            server = "Bad-Server-99",
+            broker = "RoboForex",
+            platform = "MT4",
+        )
+        assertEquals(AuthFailureReason.INVALID_SERVER, badServer.reason)
+        assertEquals("CHECK SERVER NAME", badServer.reason.buttonText)
+        assertTrue(badServer.message.contains("Bad-Server-99"))
+
+        val timeout = AuthErrorClassifier.classify(
+            rawMessage = "Connection timed out after 60s at 100% on https://metatraderweb.app/trade",
+            isOnline = true,
+            server = "RoboForex-Pro",
+            broker = "RoboForex",
+            platform = "MT4",
+        )
+        assertEquals(AuthFailureReason.TIMEOUT, timeout.reason)
+        assertEquals("TRY AGAIN", timeout.reason.buttonText)
+        assertFalse(timeout.message.contains("http"))
     }
 
     @Test

@@ -79,12 +79,30 @@ sealed class OverlayActionEvent {
     ) : OverlayActionEvent()
 }
 
+data class BubbleAnchor(
+    val centerX: Float,
+    val centerY: Float,
+    val statusBarTopPx: Float = 0f,
+)
+
 object OverlayStateBus {
     private val _snapshot = MutableStateFlow(OverlaySnapshot())
     val snapshot = _snapshot.asStateFlow()
 
     private val _actions = MutableSharedFlow<OverlayActionEvent>(extraBufferCapacity = 16)
     val actions = _actions.asSharedFlow()
+
+    @Volatile
+    var robotAvatarAnchor: BubbleAnchor? = null
+        private set
+
+    fun updateRobotAvatarAnchor(centerX: Float, centerY: Float, statusBarTopPx: Float) {
+        robotAvatarAnchor = BubbleAnchor(
+            centerX = centerX,
+            centerY = centerY,
+            statusBarTopPx = statusBarTopPx,
+        )
+    }
 
     private var logSeq = 1L
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)

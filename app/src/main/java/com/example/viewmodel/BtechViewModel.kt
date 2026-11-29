@@ -1,10 +1,15 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BtechPreferencesRepository
 import com.example.model.AllowedSymbolConfig
+import com.example.model.AuthErrorClassifier
+import com.example.model.AuthFailureReason
 import com.example.model.BrokerCatalog
 import com.example.model.BrokerSymbolResolver
 import com.example.model.BubbleGlowStyle
@@ -53,6 +58,7 @@ data class AppUiState(
     val isAuthBusy: Boolean = false,
     val authDialogSuccess: Boolean = false,
     val authDialogMessage: String? = null,
+    val authFailureReason: AuthFailureReason? = null,
     val isDarkTheme: Boolean = false,
     val accentHex: String = "#9138EE",
     val customColors: List<String> = List(16) { "" },
@@ -362,13 +368,29 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
             val srv = broker?.mt5Servers?.firstOrNull { it.id == s.selectedServerId }
                 ?: broker?.mt5Servers?.firstOrNull()
                 ?: return null
-            val url = s.customTerminalUrl.trim().ifEmpty { srv.terminalUrl }
             val resolvedServerName = s.mt5ServerInput.trim().ifEmpty { srv.name }
+            val dynamicUrl = BrokerCatalog.resolveDefaultTerminalUrl(
+                brokerName = s.selectedBroker,
+                platform = PlatformType.MT5,
+                serverName = resolvedServerName,
+                fallbackServerUrl = srv.terminalUrl,
+            )
+            val candidateUrl = s.customTerminalUrl.trim()
+                .takeIf {
+                    it.isNotEmpty() &&
+                        !BrokerCatalog.isUrlPlatformMismatch(it, PlatformType.MT5) &&
+                        !(s.selectedBroker.equals("Exness", ignoreCase = true) && it == BrokerCatalog.METAQUOTES_MT5_URL)
+                }
+            val url = candidateUrl ?: dynamicUrl
             Triple(srv.id, resolvedServerName, url)
         } else {
             val mt4Srv = s.mt4ServerInput.trim()
             if (mt4Srv.isEmpty()) return null
-            val url = s.customTerminalUrl.trim().ifEmpty { broker?.defaultMt4TerminalUrl.orEmpty() }
+            val candidateUrl = s.customTerminalUrl.trim()
+                .takeIf { it.isNotEmpty() && !BrokerCatalog.isUrlPlatformMismatch(it, PlatformType.MT4) }
+            val url = candidateUrl
+                ?: broker?.defaultMt4TerminalUrl?.ifEmpty { BrokerCatalog.METAQUOTES_MT4_URL }
+                ?: BrokerCatalog.METAQUOTES_MT4_URL
             Triple("mt4-custom", mt4Srv, url)
         }
     }
@@ -438,7 +460,32 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
             OverlayStateBus.appendLog("Removed previous saved account (${existing.broker} · ${existing.login}) before new login")
         }
 
-        _uiState.update { it.copy(isAuthBusy = true, authDialogMessage = null) }
+        if (!isDeviceOnline()) {
+            val classified = AuthErrorClassifier.classify(
+                rawMessage = "no internet",
+                isOnline = false,
+                server = serverName,
+                broker = s.selectedBroker,
+                platform = s.selectedPlatform.label,
+            )
+            _uiState.update {
+                it.copy(
+                    isAuthBusy = false,
+                    authDialogSuccess = false,
+                    authDialogMessage = classified.message,
+                    authFailureReason = classified.reason,
+                )
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(
+                isAuthBusy = true,
+                authDialogMessage = null,
+                authFailureReason = null,
+            )
+        }
 
         webEngine.authenticateInBackground(
             terminalUrl = normalizedUrl,
@@ -449,6 +496,18 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
             clearPreviousSession = true,
         ) { success, message ->
             val now = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+            val classifiedError = if (success) {
+                null
+            } else {
+                AuthErrorClassifier.classify(
+                    rawMessage = message,
+                    isOnline = isDeviceOnline(),
+                    server = serverName,
+                    broker = s.selectedBroker,
+                    platform = s.selectedPlatform.label,
+                )
+            }
+            val displayMessage = if (success) message else classifiedError!!.message
             val account = SavedAccount(
                 broker = s.selectedBroker,
                 platform = s.selectedPlatform,
@@ -458,7 +517,7 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                 serverId = serverId,
                 terminalUrl = normalizedUrl,
                 authenticated = success,
-                connectionStatus = if (success) "Authenticated on Web Terminal" else "Authentication Failed",
+                connectionStatus = if (success) "Authenticated (${s.selectedPlatform.label})" else "Authentication Failed",
                 lastCheckedAt = now,
             )
             viewModelScope.launch {
@@ -469,12 +528,23 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         isAuthBusy = false,
                         authDialogSuccess = success,
-                        authDialogMessage = message,
+                        authDialogMessage = displayMessage,
+                        authFailureReason = classifiedError?.reason,
                     )
                 }
                 syncOverlayMetadata()
             }
         }
+    }
+
+    private fun isDeviceOnline(): Boolean {
+        return runCatching {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(true)
     }
 
     fun removeSavedAccount(clearInputs: Boolean = true, showFeedback: Boolean = true) {
@@ -512,7 +582,7 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissAuthDialog() {
-        _uiState.update { it.copy(authDialogMessage = null) }
+        _uiState.update { it.copy(authDialogMessage = null, authFailureReason = null) }
     }
 
     fun cancelAuthBusy() {
