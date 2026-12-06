@@ -13,13 +13,13 @@ val BtechDarkMuted = Color(0xFFA5B7CC)
 val BtechDarkNavStrip = Color(0xFF1B3554)
 
 // Light theme tokens
-val BtechLightBg = Color(0xFFF2F5F9)
+val BtechLightBg = Color(0xFFF3F6FB)
 val BtechLightSurface = Color(0xFFFFFFFF)
-val BtechLightSurface2 = Color(0xFFEDF2F7)
-val BtechLightSurface3 = Color(0xFFE2E9F0)
-val BtechLightLine = Color(0xFFD0D9E3)
-val BtechLightText = Color(0xFF182534)
-val BtechLightMuted = Color(0xFF627386)
+val BtechLightSurface2 = Color(0xFFEDF2F8)
+val BtechLightSurface3 = Color(0xFFE3EAF4)
+val BtechLightLine = Color(0xFFD5DFEB)
+val BtechLightText = Color(0xFF152232)
+val BtechLightMuted = Color(0xFF607185)
 val BtechLightNavStrip = Color(0xFFECECF1)
 
 // Semantic status colors

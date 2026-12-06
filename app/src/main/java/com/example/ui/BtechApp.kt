@@ -83,6 +83,7 @@ import com.example.service.OverlayStateBus
 import com.example.ui.components.BtechBottomNav
 import com.example.ui.components.BtechFloatingOverlay
 import com.example.ui.components.BtechPrimaryButton
+import com.example.ui.components.BtechSplashOverlay
 import com.example.ui.components.BtechToastBanner
 import com.example.ui.components.BtechTopBar
 import com.example.ui.screens.AddRobotScreen
@@ -141,7 +142,7 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
     var showSplash by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        delay(1600)
+        delay(1950)
         showSplash = false
     }
 
@@ -466,46 +467,10 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
 
             AnimatedVisibility(
                 visible = showSplash,
-                exit = fadeOut(animationSpec = tween(durationMillis = 400)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 420)),
                 modifier = Modifier.zIndex(100f),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.White)
-                        .testTag("splash_screen_overlay"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.btech_logo),
-                            contentDescription = stringResource(id = R.string.app_name),
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(136.dp),
-                        )
-                        Text(
-                            text = buildAnnotatedString {
-                                withStyle(SpanStyle(color = Color(0xFF0E1B3A))) {
-                                    append("HAPPY ")
-                                }
-                                withStyle(SpanStyle(color = Color(0xFF5438EE))) {
-                                    append("TRADING")
-                                }
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.6.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Visible,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.offset(y = (-10).dp),
-                        )
-                    }
-                }
+                BtechSplashOverlay()
             }
 
             AnimatedVisibility(

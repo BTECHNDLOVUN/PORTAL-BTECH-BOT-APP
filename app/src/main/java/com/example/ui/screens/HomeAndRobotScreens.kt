@@ -289,12 +289,12 @@ fun HomeScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onSymbolsClick)
                     .testTag("allowed_symbols_card"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extra.line),
+                shadowElevation = if (extra.isDark) 1.dp else 2.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -357,12 +357,12 @@ fun HomeScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onLogsClick)
                     .testTag("execution_logs_card"),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extra.line),
+                shadowElevation = if (extra.isDark) 1.dp else 2.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -623,9 +623,8 @@ fun RobotInfoScreen(
                     pair.forEach { (k, v) ->
                         Surface(
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             color = extra.surface2,
-                            border = BorderStroke(1.dp, extra.line),
                         ) {
                             Column(modifier = Modifier.padding(11.dp)) {
                                 Text(k, fontSize = 9.sp, color = extra.muted, fontWeight = FontWeight.Bold)

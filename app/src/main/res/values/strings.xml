@@ -3,7 +3,9 @@
     <string name="overlay_channel_name">BTECH Robot Monitor</string>
     <string name="overlay_notification_title">BTECH FINANCE Active</string>
     <string name="overlay_notification_text">Floating trading monitor is running</string>
-    <string name="overlay_live_badge">● LIVE</string>
+    <string name="overlay_live_badge">● ONLINE</string>
+    <string name="overlay_status_online">● ONLINE</string>
+    <string name="overlay_status_offline">● OFFLINE</string>
     <string name="overlay_powered_by">Powered by BTECH FINANCE</string>
     <string name="overlay_server_status">● Server: %1$s · %2$s</string>
     <string name="overlay_status_connected">Connected</string>

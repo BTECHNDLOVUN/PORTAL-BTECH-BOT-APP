@@ -138,6 +138,7 @@ class BtechOverlayService : Service() {
     private var controlsDividerView: View? = null
     private var tvSkipBtn: TextView? = null
     private var tvLogsToggleBtn: TextView? = null
+    private var tvLiveBadge: TextView? = null
     private var bodyContainer: LinearLayout? = null
     private var statusCardContainer: LinearLayout? = null
     private var tvStatusPill: TextView? = null
@@ -215,7 +216,7 @@ class BtechOverlayService : Service() {
                                 isConnected = acc?.authenticated == true,
                                 statusTitle = "Trade Channel monitor",
                                 statusDetail = "Robot started automatically by schedule.",
-                                statusPill = "LIVE",
+                                statusPill = "ONLINE",
                             )
                         }
                         OverlayStateBus.appendLog("Auto schedule: Robot started automatically", isSuccess = true)
@@ -308,6 +309,7 @@ class BtechOverlayService : Service() {
                     applyThemeColors(isDark)
                     lastRenderedDarkTheme = isDark
                 }
+                applyOnlineBadgeStyle(tvLiveBadge, isOnline = snap.isRunning, isDark = isDark)
                 updateBubbleGlowState(
                     isRunning = snap.isRunning,
                     style = snap.bubbleGlowStyle,
@@ -816,17 +818,13 @@ class BtechOverlayService : Service() {
         tvLogsToggleBtn = logsBtn
 
         val liveBadge = TextView(this).apply {
-            text = getString(R.string.overlay_live_badge)
-            setTextColor("#68EDA6".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(9), dp(5), dp(9), dp(5))
-            background = GradientDrawable().apply {
-                setColor("#102E22".toColorInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), "#2D8054".toColorInt())
-            }
         }
+        val initSnap = OverlayStateBus.snapshot.value
+        applyOnlineBadgeStyle(liveBadge, isOnline = initSnap.isRunning, isDark = initSnap.isDarkTheme)
+        tvLiveBadge = liveBadge
 
         val spacer = View(this)
         controls.addView(skipBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(31)).apply { marginEnd = dp(7) })
@@ -1071,6 +1069,31 @@ class BtechOverlayService : Service() {
         applyThemeColors(initialDark)
         lastRenderedDarkTheme = initialDark
         windowManager.addView(root, params)
+    }
+
+    private fun applyOnlineBadgeStyle(badge: TextView?, isOnline: Boolean, isDark: Boolean) {
+        badge ?: return
+        val density = resources.displayMetrics.density
+        badge.text = getString(
+            if (isOnline) R.string.overlay_status_online else R.string.overlay_status_offline,
+        )
+        val fgHex = when {
+            isOnline && isDark -> "#68EDA6"
+            isOnline -> "#167745"
+            isDark -> "#FF8590"
+            else -> "#D92C40"
+        }
+        val bgHex = when {
+            isOnline && isDark -> "#102E22"
+            isOnline -> "#E6F7EE"
+            isDark -> "#2A171D"
+            else -> "#FDEBED"
+        }
+        badge.setTextColor(fgHex.toColorInt())
+        badge.background = GradientDrawable().apply {
+            setColor(bgHex.toColorInt())
+            cornerRadius = 20f * density
+        }
     }
 
     private fun applyThemeColors(isDark: Boolean) {

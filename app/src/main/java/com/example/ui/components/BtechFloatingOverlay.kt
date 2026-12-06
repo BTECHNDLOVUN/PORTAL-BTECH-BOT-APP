@@ -182,9 +182,8 @@ fun BtechFloatingOverlay(
                     .width(panelWidthDp)
                     .widthIn(max = 360.dp)
                     .testTag("in_app_floating_panel"),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = panelBg,
-                border = BorderStroke(1.dp, panelBorder),
                 shadowElevation = 18.dp,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -351,17 +350,29 @@ fun BtechFloatingOverlay(
 
                         Spacer(modifier = Modifier.weight(1f))
 
+                        val isOnline = snapshot.isRunning
+                        val statusBadgeBg = when {
+                            isOnline && isDark -> Color(0xFF102E22)
+                            isOnline -> Color(0xFFE6F7EE)
+                            isDark -> Color(0xFF2A171D)
+                            else -> Color(0xFFFDEBED)
+                        }
+                        val statusBadgeFg = when {
+                            isOnline && isDark -> Color(0xFF68EDA6)
+                            isOnline -> Color(0xFF167745)
+                            isDark -> Color(0xFFFF8590)
+                            else -> Color(0xFFD92C40)
+                        }
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF102E22),
-                            border = BorderStroke(1.dp, Color(0xFF2D8054)),
+                            color = statusBadgeBg,
                         ) {
                             Text(
-                                text = "● LIVE",
-                                color = Color(0xFF68EDA6),
+                                text = if (isOnline) "● ONLINE" else "● OFFLINE",
+                                color = statusBadgeFg,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                             )
                         }
                     }
@@ -382,9 +393,8 @@ fun BtechFloatingOverlay(
                     ) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = statusCardBg,
-                            border = BorderStroke(1.dp, statusCardBorder),
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Row(
@@ -401,13 +411,14 @@ fun BtechFloatingOverlay(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
+                                    val pillRunning = snapshot.isRunning && !snapshot.statusPill.equals("STOPPED", ignoreCase = true)
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFF12372D),
+                                        color = if (pillRunning) Color(0xFF12372D) else Color(0xFF2A171D),
                                     ) {
                                         Text(
                                             text = snapshot.statusPill,
-                                            color = Color(0xFF41D39A),
+                                            color = if (pillRunning) Color(0xFF41D39A) else Color(0xFFFF8590),
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),

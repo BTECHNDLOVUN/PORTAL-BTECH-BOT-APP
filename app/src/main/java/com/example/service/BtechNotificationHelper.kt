@@ -114,13 +114,24 @@ object BtechNotificationHelper {
             builder.setLargeIcon(largeIcon)
         }
 
-        return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+
+        return try {
             NotificationManagerCompat.from(context).notify(
                 nextNotificationId.getAndIncrement(),
                 builder.build(),
             )
             true
-        }.getOrDefault(false)
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun openAppNotificationSettings(context: Context) {

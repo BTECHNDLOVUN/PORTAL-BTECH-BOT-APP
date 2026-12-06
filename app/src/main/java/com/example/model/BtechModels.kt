@@ -206,17 +206,21 @@ data class TradeChannelSignal(
     val lot: String,
     val stopLoss: String = "",
     val takeProfit: String = "",
-    val comment: String = "BTECH-EA",
+    val comment: String = "",
     val tradeCount: Int = 1,
 ) {
-    fun toSignalRequest(): SimulatedSignalRequest {
+    fun toSignalRequest(defaultComment: String = "BTECH SCALPER V2.3"): SimulatedSignalRequest {
+        val fallback = defaultComment.trim().ifEmpty { "BTECH SCALPER V2.3" }
+        val resolvedComment = comment.trim().let { raw ->
+            if (raw.isEmpty() || raw.equals("BTECH-EA", ignoreCase = true)) fallback else raw
+        }
         return SimulatedSignalRequest(
             symbol = symbol,
             direction = direction,
             lot = lot,
             stopLoss = stopLoss,
             takeProfit = takeProfit,
-            comment = comment,
+            comment = resolvedComment,
             tradeCount = tradeCount.coerceIn(1, 20),
             platform = platform,
             signalId = signalId,
@@ -248,7 +252,7 @@ data class TradeChannelSignal(
                     lot = lot,
                     stopLoss = obj.optString("stop_loss", "").trim(),
                     takeProfit = obj.optString("take_profit", "").trim(),
-                    comment = obj.optString("comment", "BTECH-EA").trim().ifEmpty { "BTECH-EA" },
+                    comment = obj.optString("comment", "").trim(),
                     tradeCount = obj.optInt("trade_count", 1).coerceIn(1, 20),
                 )
             }.getOrNull()

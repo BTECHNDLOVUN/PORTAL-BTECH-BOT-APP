@@ -221,7 +221,7 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                                     lot = firstSymbol.lot,
                                     stopLoss = "",
                                     takeProfit = "",
-                                    comment = "BTECH-EA",
+                                    comment = _uiState.value.botName.trim().ifBlank { "BTECH SCALPER V2.3" },
                                     tradeCount = firstSymbol.trades.toIntOrNull()?.coerceIn(1, 10) ?: 1,
                                     platform = _uiState.value.savedAccount?.platform ?: firstSymbol.platform,
                                 )
@@ -822,7 +822,7 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                 isConnected = account?.authenticated == true,
                 statusTitle = "Trade Channel monitor",
                 statusDetail = "In-app floating monitor enabled",
-                statusPill = "LIVE",
+                statusPill = "ONLINE",
             )
         }
         webEngine.startBalancePolling(account)
@@ -900,7 +900,7 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                 isConnected = account?.authenticated == true,
                 statusTitle = "Trade Channel monitor",
                 statusDetail = "Robot active — floating bubble enabled over other apps.",
-                statusPill = "LIVE",
+                statusPill = "ONLINE",
             )
         }
         OverlayStateBus.appendLog("Robot started — floating overlay active", isSuccess = true)
@@ -980,9 +980,16 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
             takeProfit = request.takeProfit,
             stopLoss = request.stopLoss,
         )
+        val botComment = state.botName.trim().ifBlank { "BTECH SCALPER V2.3" }
+        val resolvedComment = request.comment.trim().let { raw ->
+            if (raw.isEmpty() || raw.equals("BTECH-EA", ignoreCase = true)) botComment else raw
+        }
         webEngine.executeSimulatedTrade(
             account = account,
-            signal = request.copy(platform = request.platform ?: account.platform),
+            signal = request.copy(
+                platform = request.platform ?: account.platform,
+                comment = resolvedComment,
+            ),
             autoAdjustMinLot = state.autoAdjustMinLot,
             autoAdjustMinLotMaxCap = state.autoAdjustMinLotMaxCap,
             maxDeviationPoints = state.maxDeviationPoints,
@@ -1031,7 +1038,8 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
             )
             return false
         }
-        executeSimulatedTrade(signal.toSignalRequest())
+        val botComment = state.botName.trim().ifBlank { "BTECH SCALPER V2.3" }
+        executeSimulatedTrade(signal.toSignalRequest(defaultComment = botComment))
         return true
     }
 

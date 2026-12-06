@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 
 data class BtechExtraColors(
@@ -92,13 +93,19 @@ fun BtechFinanceTheme(
         )
     }
 
+    val dynamicNavStrip = if (darkTheme) {
+        lerp(BtechDarkSurface, accentColor, 0.22f)
+    } else {
+        lerp(BtechLightSurface, accentColor, 0.12f)
+    }
+
     val extraColors = if (darkTheme) {
         BtechExtraColors(
             surface2 = BtechDarkSurface2,
             surface3 = BtechDarkSurface3,
             line = BtechDarkLine,
             muted = BtechDarkMuted,
-            navStrip = BtechDarkNavStrip,
+            navStrip = dynamicNavStrip,
             accentSoft = accentColor.copy(alpha = 0.18f),
             green = BtechGreen,
             greenContainer = BtechGreenDarkContainer,
@@ -114,7 +121,7 @@ fun BtechFinanceTheme(
             surface3 = BtechLightSurface3,
             line = BtechLightLine,
             muted = BtechLightMuted,
-            navStrip = BtechLightNavStrip,
+            navStrip = dynamicNavStrip,
             accentSoft = accentColor.copy(alpha = 0.14f),
             green = BtechGreenLight,
             greenContainer = BtechGreenLightContainer,

@@ -227,9 +227,8 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(14.dp))
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             color = extra.surface2,
-            border = BorderStroke(1.dp, extra.line),
         ) {
             Row(
                 modifier = Modifier
@@ -989,9 +988,8 @@ fun ProfileScreen(
                                 ).show()
                             }
                             .testTag("schedule_start_time_button"),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = extra.surface2,
-                        border = BorderStroke(1.dp, extra.line),
                     ) {
                         Row(
                             modifier = Modifier
@@ -1034,9 +1032,8 @@ fun ProfileScreen(
                                 ).show()
                             }
                             .testTag("schedule_stop_time_button"),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = extra.surface2,
-                        border = BorderStroke(1.dp, extra.line),
                     ) {
                         Row(
                             modifier = Modifier
@@ -1237,9 +1234,9 @@ private fun NavStyleMiniPreview(style: NavStyle, hasRobot: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .height(68.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, extra.line),
+        shadowElevation = 2.dp,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             // Top 40% header strip (27dp of 68dp)
@@ -1391,9 +1388,8 @@ private fun CustomColorPickerDialog(
                 .fillMaxWidth(0.95f)
                 .widthIn(max = 560.dp)
                 .testTag("custom_color_dialog"),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, extra.line),
             shadowElevation = 16.dp,
         ) {
             Column(
@@ -1756,7 +1752,6 @@ private fun CustomColorPickerDialog(
                         containerColor = extra.surface2,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
-                    border = BorderStroke(1.dp, extra.line),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
                     Text("Add to Custom Colors", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -1991,7 +1986,6 @@ fun NotificationSettingsScreen(
                     .testTag("android_notification_settings_card"),
                 shape = RoundedCornerShape(14.dp),
                 color = extra.surface2,
-                border = BorderStroke(1.dp, extra.line),
             ) {
                 Row(
                     modifier = Modifier
@@ -2043,7 +2037,6 @@ fun NotificationSettingsScreen(
                     .clip(RoundedCornerShape(14.dp)),
                 shape = RoundedCornerShape(14.dp),
                 color = extra.surface2,
-                border = BorderStroke(1.dp, extra.line),
             ) {
                 Row(
                     modifier = Modifier
@@ -2131,7 +2124,6 @@ fun NotificationSettingsScreen(
                     .testTag("trading_alerts_channel_row"),
                 shape = RoundedCornerShape(14.dp),
                 color = extra.surface2,
-                border = BorderStroke(1.dp, extra.line),
             ) {
                 Row(
                     modifier = Modifier
@@ -2170,7 +2162,6 @@ fun NotificationSettingsScreen(
                     .testTag("robot_execution_channel_row"),
                 shape = RoundedCornerShape(14.dp),
                 color = extra.surface2,
-                border = BorderStroke(1.dp, extra.line),
             ) {
                 Row(
                     modifier = Modifier
@@ -2475,7 +2466,8 @@ fun SimulateTradeDialog(
     var lot by remember { mutableStateOf(first?.lot ?: "0.01") }
     var stopLoss by remember { mutableStateOf("") }
     var takeProfit by remember { mutableStateOf("") }
-    var comment by remember { mutableStateOf("BTECH-EA") }
+    val defaultComment = remember(state.botName) { state.botName.trim().ifBlank { "BTECH SCALPER V2.3" } }
+    var comment by remember(defaultComment) { mutableStateOf(defaultComment) }
     var tradeCount by remember { mutableStateOf(first?.trades ?: "1") }
 
     val activePlatform = state.savedAccount?.platform ?: first?.platform ?: com.example.model.PlatformType.MT5
@@ -2669,7 +2661,7 @@ fun SimulateTradeDialog(
                             lot = lot.trim().ifEmpty { "0.01" },
                             stopLoss = stopLoss.trim(),
                             takeProfit = takeProfit.trim(),
-                            comment = comment.trim().ifEmpty { "BTECH-EA" },
+                            comment = comment.trim().ifEmpty { defaultComment },
                             tradeCount = tradeCount.toIntOrNull()?.coerceIn(1, 10) ?: 1,
                             platform = activePlatform,
                         )
@@ -2728,10 +2720,10 @@ fun WebTerminalInspectorDialog(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, extra.line),
+            shadowElevation = 16.dp,
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(

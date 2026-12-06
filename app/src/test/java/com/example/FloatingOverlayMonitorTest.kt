@@ -458,4 +458,27 @@ class FloatingOverlayMonitorTest {
         assertEquals(20, reset.maxDeviationPoints)
         assertTrue(reset.bubbleTapOpensApp)
     }
+
+    @Test
+    fun `trade channel comments resolve to active robot name and overlay exposes ONLINE OFFLINE badges`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("● ONLINE", context.getString(R.string.overlay_status_online))
+        assertEquals("● OFFLINE", context.getString(R.string.overlay_status_offline))
+        assertEquals("● ONLINE", context.getString(R.string.overlay_live_badge))
+
+        val noCommentJson = """{"signal_id":"s1","platform":"MT5","symbol":"XAUUSD","direction":"BUY","lot":"0.01"}"""
+        val sigMissing = com.example.model.TradeChannelSignal.fromJson(noCommentJson)
+        assertNotNull(sigMissing)
+        assertEquals("BTECH SCALPER V2.3", sigMissing!!.toSignalRequest("BTECH SCALPER V2.3").comment)
+
+        val genericCommentJson = """{"signal_id":"s2","platform":"MT5","symbol":"EURUSD","direction":"SELL","lot":"0.02","comment":"BTECH-EA"}"""
+        val sigGeneric = com.example.model.TradeChannelSignal.fromJson(genericCommentJson)
+        assertNotNull(sigGeneric)
+        assertEquals("BTECH GOLD SNIPER", sigGeneric!!.toSignalRequest("BTECH GOLD SNIPER").comment)
+
+        val customCommentJson = """{"signal_id":"s3","platform":"MT5","symbol":"US30","direction":"BUY","lot":"0.05","comment":"VIP-CHANNEL"}"""
+        val sigCustom = com.example.model.TradeChannelSignal.fromJson(customCommentJson)
+        assertNotNull(sigCustom)
+        assertEquals("VIP-CHANNEL", sigCustom!!.toSignalRequest("BTECH SCALPER V2.3").comment)
+    }
 }

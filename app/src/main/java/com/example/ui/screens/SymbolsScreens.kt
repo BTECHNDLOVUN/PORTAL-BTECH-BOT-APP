@@ -94,9 +94,8 @@ fun SymbolsScreen(
 
         // Tab Bar: ALL SYMBOLS | ALLOWED SYMBOLS (count)
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, extra.line),
+            shape = RoundedCornerShape(14.dp),
+            color = extra.surface2,
         ) {
             Row(
                 modifier = Modifier
@@ -186,9 +185,9 @@ fun SymbolsScreen(
             val acct = state.savedAccount
             if (acct != null && onRefreshDiscoveredSymbols != null) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, extra.line),
+                    shadowElevation = if (extra.isDark) 1.dp else 2.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -290,12 +289,12 @@ private fun SymbolMarketRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("symbol_row_$symbol"),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, extra.line),
+        shadowElevation = if (extra.isDark) 1.dp else 2.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),

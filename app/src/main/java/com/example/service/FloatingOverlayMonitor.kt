@@ -175,7 +175,7 @@ class FloatingOverlayMonitor : Service() {
                     getString(R.string.overlay_status_ready)
                 }
                 tvServerLine?.text = getString(R.string.overlay_server_status, connLabel, snap.serverName)
-                tvLiveBadge?.text = getString(R.string.overlay_live_badge)
+                applyOnlineBadgeStyle(tvLiveBadge, isOnline = snap.isRunning, isDark = isDark)
                 tvBalanceValue?.text = snap.accountBalance
                 tvEquityValue?.text = snap.accountEquity
                 tvProfitValue?.text = snap.accountFloatingPl
@@ -331,17 +331,12 @@ class FloatingOverlayMonitor : Service() {
         tvLogsToggleBtn = logsBtn
 
         val liveBadge = TextView(this).apply {
-            text = getString(R.string.overlay_live_badge)
-            setTextColor("#68EDA6".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = GradientDrawable().apply {
-                setColor("#102E22".toColorInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), "#2D8054".toColorInt())
-            }
+            setPadding(dp(9), dp(5), dp(9), dp(5))
         }
+        val initSnap = OverlayStateBus.snapshot.value
+        applyOnlineBadgeStyle(liveBadge, isOnline = initSnap.isRunning, isDark = initSnap.isDarkTheme)
         tvLiveBadge = liveBadge
 
         val spacer = View(this)
@@ -570,6 +565,31 @@ class FloatingOverlayMonitor : Service() {
         applyThemeColors(initialDark)
         lastRenderedDarkTheme = initialDark
         windowManager.addView(root, params)
+    }
+
+    private fun applyOnlineBadgeStyle(badge: TextView?, isOnline: Boolean, isDark: Boolean) {
+        badge ?: return
+        val density = resources.displayMetrics.density
+        badge.text = getString(
+            if (isOnline) R.string.overlay_status_online else R.string.overlay_status_offline,
+        )
+        val fgHex = when {
+            isOnline && isDark -> "#68EDA6"
+            isOnline -> "#167745"
+            isDark -> "#FF8590"
+            else -> "#D92C40"
+        }
+        val bgHex = when {
+            isOnline && isDark -> "#102E22"
+            isOnline -> "#E6F7EE"
+            isDark -> "#2A171D"
+            else -> "#FDEBED"
+        }
+        badge.setTextColor(fgHex.toColorInt())
+        badge.background = GradientDrawable().apply {
+            setColor(bgHex.toColorInt())
+            cornerRadius = 20f * density
+        }
     }
 
     private fun applyThemeColors(isDark: Boolean) {

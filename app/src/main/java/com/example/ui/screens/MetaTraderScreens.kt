@@ -144,12 +144,12 @@ private fun BrokerRow(broker: BrokerInfo, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag("broker_row_${broker.id}"),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, extra.line),
+        shadowElevation = if (extra.isDark) 1.dp else 2.dp,
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -159,8 +159,7 @@ private fun BrokerRow(broker: BrokerInfo, onClick: () -> Unit) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(extra.surface3)
-                    .border(1.dp, extra.line, RoundedCornerShape(12.dp)),
+                    .background(extra.surface3),
                 contentAlignment = Alignment.Center,
             ) {
                 if (broker.logoResId != null) {
@@ -264,9 +263,8 @@ fun BrokerLoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = extra.surface2,
-                border = BorderStroke(1.dp, extra.line),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -308,8 +306,7 @@ fun BrokerLoginScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(extra.accentSoft)
-                        .border(1.dp, extra.line, RoundedCornerShape(14.dp)),
+                        .background(extra.accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     val brokerLogoRes = broker?.logoResId
@@ -390,12 +387,11 @@ fun BrokerLoginScreen(
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable { serverMenuExpanded = true }
                                     .testTag("mt5_server_dropdown"),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = extra.surface2,
-                                border = BorderStroke(1.dp, extra.line),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
@@ -690,9 +686,8 @@ fun SavedAccountScreen(
                         pair.forEach { (k, v) ->
                             Surface(
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = extra.surface2,
-                                border = BorderStroke(1.dp, extra.line),
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(k, fontSize = 9.sp, color = extra.muted, fontWeight = FontWeight.Bold)
