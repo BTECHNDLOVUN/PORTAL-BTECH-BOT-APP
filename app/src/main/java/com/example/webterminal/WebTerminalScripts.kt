@@ -2610,7 +2610,47 @@ object WebTerminalScripts {
                   }
                 }
 
-                const clicked = clickElement(selectedRow);
+                function trySelectMt5Row(candidate) {
+                  if (!candidate || !candidate.isConnected) return false;
+                  try {
+                    if (typeof candidate.scrollIntoView === 'function') {
+                      candidate.scrollIntoView({ block: 'center', inline: 'nearest' });
+                    }
+                  } catch (_) {}
+                  if (clickElement(candidate)) return true;
+                  try {
+                    const innerTargets = Array.from(candidate.querySelectorAll('button, [role="button"], span, div, td')).filter(isRenderedVisible);
+                    for (let i = 0; i < innerTargets.length; i++) {
+                      if (clickElement(innerTargets[i])) return true;
+                    }
+                  } catch (_) {}
+                  return false;
+                }
+
+                let clicked = trySelectMt5Row(selectedRow);
+                for (let selAttempt = 1; !clicked && selAttempt <= 3; selAttempt++) {
+                  if (isCancelled()) return { success: false, platform: 'MT5', cancelled: true, error: 'Discovery cancelled' };
+                  reportPhase('SYMBOL_SELECTING', 'Re-acquiring ' + result.actualSymbol + ' row (' + selAttempt + '/3)...');
+                  await wait(Math.min(260, pollMs + 80));
+                  if (isCancelled()) return { success: false, platform: 'MT5', cancelled: true, error: 'Discovery cancelled' };
+
+                  let freshHit = findMt5DisplayedWatchlistRow(result.actualSymbol, VERIFIED_ALIASES)
+                    || findSymbolElement(result.actualSymbol, null, VERIFIED_ALIASES);
+                  if ((!freshHit || !freshHit.element) && searchInput && searchInput.isConnected) {
+                    setNativeInputValue(searchInput, result.actualSymbol);
+                    maybeDispatchEnter(searchInput);
+                    freshHit = await waitForSymbol(result.actualSymbol, 1200, null, VERIFIED_ALIASES, true);
+                    if (freshHit && freshHit.cancelled) {
+                      return { success: false, platform: 'MT5', cancelled: true, error: 'Discovery cancelled' };
+                    }
+                    if (freshHit && freshHit.noSymbolsFound) freshHit = null;
+                  }
+                  if (freshHit && freshHit.element) {
+                    selectedRow = freshHit.element;
+                    clicked = trySelectMt5Row(selectedRow);
+                  }
+                }
+
                 if (!clicked) {
                   return {
                     success: false,
@@ -2627,7 +2667,7 @@ object WebTerminalScripts {
 
                 const chartState = verifyMt5ActiveChartSymbol(result.actualSymbol, VERIFIED_ALIASES);
                 if (chartState.state === 'MISMATCH') {
-                  clickElement(selectedRow);
+                  trySelectMt5Row(selectedRow);
                   await wait(Math.min(250, pollMs + 100));
                   if (isCancelled()) return { success: false, platform: 'MT5', cancelled: true, error: 'Discovery cancelled' };
                   const retryChart = verifyMt5ActiveChartSymbol(result.actualSymbol, VERIFIED_ALIASES);
@@ -3219,6 +3259,9 @@ object WebTerminalScripts {
         confirmTimeoutPolls: Int = 60,
         accountLogin: String = "",
         kotlinRunId: Long = 1L,
+        autoAdjustMinLot: Boolean = false,
+        autoAdjustMinLotMaxCap: String = "",
+        maxDeviationPoints: Int = 20,
     ): String {
         val safeSymbol = JSONObject.quote(symbol)
         val safeDir = JSONObject.quote(direction)
@@ -3233,6 +3276,8 @@ object WebTerminalScripts {
         val safeSignalId = JSONObject.quote(signalId)
         val safeConfirmPolls = confirmTimeoutPolls.coerceIn(2, 120)
         val safeAccountLogin = JSONObject.quote(accountLogin)
+        val safeLotCapNumeric = autoAdjustMinLotMaxCap.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+        val safeDeviationPts = maxDeviationPoints.coerceIn(0, 500)
 
         return """
             (function() {
@@ -3284,6 +3329,11 @@ object WebTerminalScripts {
               const SYMBOL = $safeSymbol;
               const DIRECTION = $safeDir;
               const LOT = $safeLot;
+              let activeLot = LOT;
+              const AUTO_ADJUST_MIN_LOT = $autoAdjustMinLot;
+              const AUTO_ADJUST_MIN_LOT_CAP = $safeLotCapNumeric;
+              const MAX_DEVIATION_POINTS = $safeDeviationPts;
+              let lotCapViolationError = '';
               const SL = $safeSl;
               const TP = $safeTp;
               const COMMENT = $safeComment;
@@ -3940,12 +3990,12 @@ object WebTerminalScripts {
                   const pxMatch = cleanStatus.match(/\bat\s+(\d[\d.,]*(?:\s\d{3}[\d.,]*)*)/i) ||
                     combinedText.match(new RegExp(newTicket + '[^\\n]{0,80}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i'));
                   const pxSuffix = (pxMatch && pxMatch[1]) ? (' at ' + cleanPriceString(pxMatch[1])) : '';
-                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + newTicket + ' ' + dirWord + ' ' + LOT + ' ' + activeSymbolName + pxSuffix;
+                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + newTicket + ' ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + pxSuffix;
                 }
                 if (cleanStatus) {
                   return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + cleanStatus.slice(0, 120);
                 }
-                return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + dirWord + ' ' + LOT + ' ' + activeSymbolName;
+                return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName;
               }
 
               // --- MT5 Lab-field helpers (RoboTrader Part 2 I & J) ---
@@ -4068,8 +4118,42 @@ object WebTerminalScripts {
                 if (commentInput && !isVisible(commentInput)) commentInput = null;
                 if (!commentInput) commentInput = findOrderFieldInput(inputs, ['comment', 'note'], ['volume', 'stop loss', 'take profit']);
 
+                function checkLotWithinSafetyCap(targetNum) {
+                  if (AUTO_ADJUST_MIN_LOT_CAP > 0 && !isNaN(targetNum) && targetNum > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
+                    lotCapViolationError = 'Broker minimum lot (' + targetNum + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
+                    return false;
+                  }
+                  return true;
+                }
+
+                function maybeClampMinLotForInput(volInput, applyValueFn) {
+                  if (!AUTO_ADJUST_MIN_LOT || !volInput) return;
+                  const curNum = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
+                  const minAttr = parseFloat(String(volInput.getAttribute('min') || volInput.getAttribute('aria-valuemin') || ''));
+                  if (!isNaN(curNum) && !isNaN(minAttr) && minAttr > 0 && curNum < minAttr - 0.00001) {
+                    if (!checkLotWithinSafetyCap(minAttr)) return;
+                    const nextStr = String(minAttr);
+                    if (nextStr !== activeLot) {
+                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
+                      activeLot = nextStr;
+                    }
+                  }
+                  applyValueFn(volInput, activeLot);
+                  if (PLATFORM === 'MT5' && verifyMT5MinimumVolume(volInput) === 'filled') {
+                    const actualStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
+                    const actualNum = parseFloat(actualStr);
+                    const updatedExpected = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
+                    if (!isNaN(actualNum) && !isNaN(updatedExpected) && actualNum > updatedExpected + 0.00001 && actualStr) {
+                      if (!checkLotWithinSafetyCap(actualNum)) return;
+                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + actualStr + ' for ' + activeSymbolName, false, false);
+                      activeLot = actualStr;
+                    }
+                  }
+                }
+
                 if (volInput) {
-                  setNativeValue(volInput, LOT);
+                  setNativeValue(volInput, activeLot);
+                  maybeClampMinLotForInput(volInput, setNativeValue);
                 }
                 if (slInput && SL) {
                   try {
@@ -4142,7 +4226,38 @@ object WebTerminalScripts {
                   }
                 }
 
-                if (volInput) dispatchMt5TradeValue(volInput, LOT);
+                if (volInput) {
+                  dispatchMt5TradeValue(volInput, activeLot);
+                  if (AUTO_ADJUST_MIN_LOT) {
+                    const curNum = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
+                    const minAttr = parseFloat(String(volInput.getAttribute('min') || volInput.getAttribute('aria-valuemin') || ''));
+                    if (!isNaN(curNum) && !isNaN(minAttr) && minAttr > 0 && curNum < minAttr - 0.00001) {
+                      if (AUTO_ADJUST_MIN_LOT_CAP > 0 && minAttr > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
+                        lotCapViolationError = 'Broker minimum lot (' + minAttr + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
+                      } else {
+                        const nextStr = String(minAttr);
+                        if (nextStr !== activeLot) {
+                          log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
+                          activeLot = nextStr;
+                        }
+                        dispatchMt5TradeValue(volInput, activeLot);
+                      }
+                    }
+                    if (!lotCapViolationError && verifyMT5MinimumVolume(volInput) === 'filled') {
+                      const actualStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
+                      const actualNum = parseFloat(actualStr);
+                      const updatedExpected = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
+                      if (!isNaN(actualNum) && !isNaN(updatedExpected) && actualNum > updatedExpected + 0.00001 && actualStr) {
+                        if (AUTO_ADJUST_MIN_LOT_CAP > 0 && actualNum > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
+                          lotCapViolationError = 'Broker minimum lot (' + actualNum + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
+                        } else {
+                          log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + actualStr + ' for ' + activeSymbolName, false, false);
+                          activeLot = actualStr;
+                        }
+                      }
+                    }
+                  }
+                }
                 if (slInput && SL) dispatchMt5TradeValue(slInput, SL);
                 if (tpInput && TP) dispatchMt5TradeValue(tpInput, TP);
                 if (commentInput && COMMENT) dispatchMt5TradeValue(commentInput, COMMENT);
@@ -4156,13 +4271,13 @@ object WebTerminalScripts {
                 };
               }
 
-              // Enables and applies a small Instant Execution deviation/slippage tolerance if exposed
-              // on the order ticket (only when currently unset or 0).
+              // Enables and applies configured Instant Execution deviation/slippage tolerance if exposed
               function applyOrderDeviationIfPresent(nearInput) {
                 const scope = findOrderScope(nearInput)
                   || (nearInput && nearInput.closest && nearInput.closest('.trade-form, [role="dialog"], [class*="order"], [class*="modal"], .page-window'))
                   || null;
                 if (!scope) return false;
+                if (MAX_DEVIATION_POINTS <= 0) return false;
                 let applied = false;
 
                 const checkboxes = Array.from(scope.querySelectorAll('input[type="checkbox"], [role="checkbox"], [role="switch"]')).filter(isRenderedVisible);
@@ -4190,13 +4305,13 @@ object WebTerminalScripts {
                   ['volume', 'lot', 'size', 'qty', 'stop loss', 'take profit', 'comment', 'sl', 'tp', 'price']
                 );
                 if (devInput && !devInput.disabled && !devInput.readOnly) {
+                  const targetDevStr = String(MAX_DEVIATION_POINTS);
                   const curVal = String(devInput.value || '').replace(/\s+/g, '').trim();
-                  const curNum = parseFloat(curVal.replace(',', '.'));
-                  if (!curVal || curNum === 0) {
+                  if (curVal !== targetDevStr) {
                     if (PLATFORM === 'MT5') {
-                      dispatchMt5TradeValue(devInput, '20');
+                      dispatchMt5TradeValue(devInput, targetDevStr);
                     } else {
-                      setNativeValue(devInput, '20');
+                      setNativeValue(devInput, targetDevStr);
                     }
                     applied = true;
                   }
@@ -4279,32 +4394,56 @@ object WebTerminalScripts {
                   }
                 }
 
-                const actualLotNum = parseFloat(String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.'));
-                const expectedLotNum = parseFloat(String(LOT || '').replace(/\u00A0/g, '').replace(',', '.'));
+                let actualLotNum = parseFloat(String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.'));
+                let expectedLotNum = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
                 const minAttr = parseFloat(String(volInput.getAttribute('min') || volInput.getAttribute('aria-valuemin') || ''));
                 const maxAttr = parseFloat(String(volInput.getAttribute('max') || volInput.getAttribute('aria-valuemax') || ''));
 
                 if (!isNaN(expectedLotNum) && !isNaN(minAttr) && expectedLotNum < minAttr - 0.00001) {
-                  return {
-                    ok: false,
-                    reason: 'Volume ' + LOT + ' is below broker minimum (' + minAttr + ') for ' + activeSymbolName
-                  };
+                  if (AUTO_ADJUST_MIN_LOT && minAttr > 0) {
+                    const adjusted = String(minAttr);
+                    if (adjusted !== activeLot) {
+                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + adjusted + ' for ' + activeSymbolName, false, false);
+                      activeLot = adjusted;
+                    }
+                    if (PLATFORM === 'MT5') {
+                      dispatchMt5TradeValue(volInput, activeLot);
+                    } else {
+                      setNativeValue(volInput, activeLot);
+                    }
+                    actualLotNum = parseFloat(String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.'));
+                    expectedLotNum = minAttr;
+                  } else {
+                    return {
+                      ok: false,
+                      reason: 'Volume ' + activeLot + ' is below broker minimum (' + minAttr + ') for ' + activeSymbolName
+                    };
+                  }
                 }
                 if (!isNaN(expectedLotNum) && !isNaN(maxAttr) && expectedLotNum > maxAttr + 0.00001) {
                   return {
                     ok: false,
-                    reason: 'Volume ' + LOT + ' exceeds broker maximum (' + maxAttr + ') for ' + activeSymbolName
+                    reason: 'Volume ' + activeLot + ' exceeds broker maximum (' + maxAttr + ') for ' + activeSymbolName
                   };
                 }
                 if (!isNaN(expectedLotNum) && (isNaN(actualLotNum) || Math.abs(actualLotNum - expectedLotNum) > 0.00001)) {
                   const minState = PLATFORM === 'MT5' ? verifyMT5MinimumVolume(volInput) : '';
-                  const minHint = minState === 'filled' && !isNaN(actualLotNum) && actualLotNum > expectedLotNum
-                    ? ' (terminal clamped to minimum ' + volInput.value + ')'
-                    : '';
-                  return {
-                    ok: false,
-                    reason: 'Volume mismatch in order ticket: expected ' + LOT + ', got "' + (volInput.value || '') + '"' + minHint
-                  };
+                  const clampedByTerminal = minState === 'filled' && !isNaN(actualLotNum) && actualLotNum > expectedLotNum;
+                  if (AUTO_ADJUST_MIN_LOT && clampedByTerminal) {
+                    const clampedStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
+                    if (clampedStr && clampedStr !== activeLot) {
+                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + clampedStr + ' for ' + activeSymbolName, false, false);
+                      activeLot = clampedStr;
+                    }
+                  } else {
+                    const minHint = clampedByTerminal
+                      ? ' (terminal clamped to minimum ' + volInput.value + ')'
+                      : '';
+                    return {
+                      ok: false,
+                      reason: 'Volume mismatch in order ticket: expected ' + activeLot + ', got "' + (volInput.value || '') + '"' + minHint
+                    };
+                  }
                 }
 
                 if (SL) {
@@ -4765,11 +4904,26 @@ object WebTerminalScripts {
                 return !!res.cleared;
               }
 
+              function isGlobalTerminalStatusBarNode(node) {
+                if (!node) return true;
+                if (isInsidePositionOrOrderTable(node) || isMarketWatchOrMenuBox(node)) return true;
+                const scoped = findBoundedResultOrOrderBoxFor(node) || findOrderScope(node);
+                if (scoped) return false;
+                const txt = ((node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim()).toLowerCase();
+                if (!txt) return true;
+                if (/\b\d+\s*\/\s*\d+\s*k?b\b/i.test(txt)) return true;
+                if (/^(?:no connection|connecting\.{0,3}|reconnecting\.{0,3}|connected|disconnected|offline|online)$/i.test(txt)) {
+                  return true;
+                }
+                return false;
+              }
+
               // Inspects visible .error / [role="alert"] / [aria-live="assertive"] nodes (RoboTrader Part 2 K & L)
               function findVisibleAlertOrErrorText(ignoreSet) {
                 const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
                 const nodes = queryDeepAll('.error, [role="alert"], [aria-live="assertive"]').filter(isVisible);
                 for (let i = 0; i < nodes.length; i++) {
+                  if (isGlobalTerminalStatusBarNode(nodes[i])) continue;
                   const text = normalize(nodes[i].innerText || nodes[i].textContent);
                   if (!text || text === 'OK' || text.length >= 500) continue;
                   if (ignoreSet && ignoreSet.has(text)) continue;
@@ -4782,10 +4936,32 @@ object WebTerminalScripts {
               function extractMt5StatusText(okButton) {
                 const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
                 const statusSelectors = ['.status', '.message', '.error', '[role="alert"]', '[aria-live="assertive"]'];
-                const statusNode = queryDeepAll(statusSelectors.join(',')).find(node => {
-                  const text = normalize(node.innerText || node.textContent);
-                  return isVisible(node) && text && text !== 'OK' && text.length < 500;
-                });
+                const okScope = okButton ? (findBoundedResultOrOrderBoxFor(okButton)?.box || findOrderScope(okButton)) : null;
+                let statusNode = null;
+                if (okScope && okScope.querySelectorAll) {
+                  statusNode = Array.from(okScope.querySelectorAll(statusSelectors.join(','))).find(node => {
+                    const text = normalize(node.innerText || node.textContent);
+                    return isVisible(node) && text && text !== 'OK' && text.length < 500;
+                  }) || null;
+                }
+                if (!statusNode) {
+                  const dialogBoxes = findOpenOrderOrResultPanelBoxes();
+                  for (let i = 0; i < dialogBoxes.length && !statusNode; i++) {
+                    const b = dialogBoxes[i];
+                    if (!b || !b.querySelectorAll) continue;
+                    statusNode = Array.from(b.querySelectorAll(statusSelectors.join(','))).find(node => {
+                      const text = normalize(node.innerText || node.textContent);
+                      return isVisible(node) && text && text !== 'OK' && text.length < 500;
+                    }) || null;
+                  }
+                }
+                if (!statusNode) {
+                  statusNode = queryDeepAll(statusSelectors.join(',')).find(node => {
+                    if (isGlobalTerminalStatusBarNode(node)) return false;
+                    const text = normalize(node.innerText || node.textContent);
+                    return isVisible(node) && text && text !== 'OK' && text.length < 500;
+                  }) || null;
+                }
                 let statusText = statusNode ? normalize(statusNode.innerText || statusNode.textContent) : '';
 
                 if (!statusText && okButton) {
@@ -4872,6 +5048,7 @@ object WebTerminalScripts {
                   for (let j = 0; j < nodes.length; j++) {
                     const n = nodes[j];
                     if (n.children && n.children.length > 3) continue;
+                    if (isGlobalTerminalStatusBarNode(n)) continue;
                     const t = normalize(n.innerText || n.textContent);
                     if (!t || t.length > 200) continue;
                     if (isBrokerErrorText(t)) return t;
@@ -4896,7 +5073,7 @@ object WebTerminalScripts {
               function findRequoteDialogAction(actionKind) {
                 const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
                 const boxes = findOpenOrderOrResultPanelBoxes();
-                const extraModals = queryDeepAll('[role="dialog"], [role="alertdialog"], .page-window, [class*="modal" i], [class*="dialog" i], [class*="popup" i], [class*="order" i]').filter(isRenderedVisible);
+                const extraModals = queryDeepAll('[role="dialog"], [role="alertdialog"], .page-window, [class*="modal" i], [class*="dialog" i], [class*="popup" i], [class*="order" i], [class*="toast" i], [role="alert"]').filter(isRenderedVisible);
                 const allBoxes = [];
                 boxes.concat(extraModals).forEach(b => {
                   if (b && allBoxes.indexOf(b) < 0 && !isInsidePositionOrOrderTable(b) && !isMarketWatchOrMenuBox(b)) {
@@ -4904,18 +5081,18 @@ object WebTerminalScripts {
                   }
                 });
 
-                const targetRe = actionKind === 'reject'
-                  ? /^(?:reject|decline)$/i
-                  : /^(?:accept|accept\s+new\s+price|accept\s+price)$/i;
+                const acceptRe = /^(?:accept(?:\s+new)?\s*(?:price|quotes?)?|re-?accept|yes)$/i;
+                const rejectRe = /^(?:reject|decline)$/i;
+                const targetRe = actionKind === 'reject' ? rejectRe : acceptRe;
 
                 for (let i = 0; i < allBoxes.length; i++) {
                   const box = allBoxes[i];
                   const boxLower = normalize(box.innerText || box.textContent).toLowerCase();
-                  if (!boxLower || boxLower.length > 1000 || isWorkspaceContainerText(boxLower)) continue;
+                  if (!boxLower || boxLower.length > 1200 || isWorkspaceContainerText(boxLower)) continue;
                   const btns = Array.from(box.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"], a')).filter(isRenderedVisible);
                   const hasAcceptAndReject =
-                    btns.some(b => /^(?:accept|accept\s+new\s+price|accept\s+price)$/i.test(normalize(b.innerText || b.value || b.textContent))) &&
-                    btns.some(b => /^(?:reject|decline)$/i.test(normalize(b.innerText || b.value || b.textContent)));
+                    btns.some(b => acceptRe.test(normalize(b.innerText || b.value || b.textContent))) &&
+                    btns.some(b => rejectRe.test(normalize(b.innerText || b.value || b.textContent)));
                   const isRequoteBox = boxLower.includes('requote') || boxLower.includes('price changed') || hasAcceptAndReject;
                   if (!isRequoteBox) continue;
 
@@ -5094,7 +5271,28 @@ object WebTerminalScripts {
                     }
                   }
 
+                  lotCapViolationError = '';
                   const fields = populateOrderFields();
+                  if (lotCapViolationError) {
+                    await dismissBlockingDialogsAndConfirmClear(6, 1000);
+                    emitTradeResult({
+                      status: 'REJECTED',
+                      platform: PLATFORM,
+                      requestedSymbol: SYMBOL,
+                      actualSymbol: activeSymbolName,
+                      direction: DIRECTION,
+                      lot: activeLot,
+                      tradeIndex: currentTrade,
+                      tradeCount: COUNT,
+                      confirmedCount: confirmedCount,
+                      ticket: '',
+                      rawMessage: lotCapViolationError,
+                      retried: false
+                    });
+                    setPhase('ERROR', lotCapViolationError);
+                    log(lotCapViolationError, true, true);
+                    return;
+                  }
                   const execCheck = ensureExecutionTypeForSignal(fields.volInput);
                   if (!execCheck.ok) {
                     await dismissBlockingDialogsAndConfirmClear(6, 1000);
@@ -5104,7 +5302,7 @@ object WebTerminalScripts {
                       requestedSymbol: SYMBOL,
                       actualSymbol: activeSymbolName,
                       direction: DIRECTION,
-                      lot: LOT,
+                      lot: activeLot,
                       tradeIndex: currentTrade,
                       tradeCount: COUNT,
                       confirmedCount: confirmedCount,
@@ -5118,6 +5316,26 @@ object WebTerminalScripts {
                   }
 
                   const refreshedFields = populateOrderFields();
+                  if (lotCapViolationError) {
+                    await dismissBlockingDialogsAndConfirmClear(6, 1000);
+                    emitTradeResult({
+                      status: 'REJECTED',
+                      platform: PLATFORM,
+                      requestedSymbol: SYMBOL,
+                      actualSymbol: activeSymbolName,
+                      direction: DIRECTION,
+                      lot: activeLot,
+                      tradeIndex: currentTrade,
+                      tradeCount: COUNT,
+                      confirmedCount: confirmedCount,
+                      ticket: '',
+                      rawMessage: lotCapViolationError,
+                      retried: false
+                    });
+                    setPhase('ERROR', lotCapViolationError);
+                    log(lotCapViolationError, true, true);
+                    return;
+                  }
                   const finalBtn = findOrderActionButton(DIRECTION, refreshedFields.volInput);
                   if (!finalBtn) {
                     const msg = 'Order submit control missing for ' + activeSymbolName + ' ' + DIRECTION;
@@ -5142,9 +5360,30 @@ object WebTerminalScripts {
                   }
 
                   // Pre-click visible error node + ticket footer banner + modal inspection (Screenshot 4 / MT4 Trade is disabled)
-                  const preError = findBlockingBrokerErrorInDialogs() || findVisibleAlertOrErrorText(null) || findOrderFormErrorBanner(refreshedFields.volInput);
+                  function isTransientNoConnectionText(txt) {
+                    const s = String(txt || '').toLowerCase();
+                    return /\bno connection\b/.test(s) &&
+                      !/\b(?:not enough|no money|insufficient|disabled|market closed|invalid|off quotes|rejected)\b/.test(s);
+                  }
+                  let preError = findBlockingBrokerErrorInDialogs() || findVisibleAlertOrErrorText(null) || findOrderFormErrorBanner(refreshedFields.volInput);
+                  if (preError && isTransientNoConnectionText(preError)) {
+                    for (let waitConn = 0; waitConn < 8 && preError && isTransientNoConnectionText(preError); waitConn++) {
+                      if (isCancelled()) return;
+                      if (waitConn === 0) {
+                        log('Terminal showing transient No connection — waiting for WebSocket recovery...', false, false);
+                        try {
+                          window.dispatchEvent(new Event('online'));
+                          window.dispatchEvent(new Event('focus'));
+                        } catch (_) {}
+                      }
+                      await wait(350);
+                      preError = findBlockingBrokerErrorInDialogs() || findVisibleAlertOrErrorText(null) || findOrderFormErrorBanner(refreshedFields.volInput);
+                    }
+                  }
                   if (preError && isBrokerErrorText(preError)) {
-                    const errMsg = 'Trade ' + currentTrade + '/' + COUNT + ' rejected before submit: ' + preError;
+                    const errMsg = isTransientNoConnectionText(preError)
+                      ? 'Trade ' + currentTrade + '/' + COUNT + ' failed: Broker Web Terminal reported No connection. Check Wi-Fi/VPN or open Web Terminal to verify.'
+                      : ('Trade ' + currentTrade + '/' + COUNT + ' rejected before submit: ' + preError);
                     await dismissBlockingDialogsAndConfirmClear(6, 1000);
                     emitTradeResult({
                       status: 'REJECTED',
@@ -5174,7 +5413,7 @@ object WebTerminalScripts {
                       requestedSymbol: SYMBOL,
                       actualSymbol: activeSymbolName,
                       direction: DIRECTION,
-                      lot: LOT,
+                      lot: activeLot,
                       tradeIndex: currentTrade,
                       tradeCount: COUNT,
                       confirmedCount: confirmedCount,
@@ -5243,7 +5482,7 @@ object WebTerminalScripts {
 
                     setPhase(
                       'PREPARED:' + currentTrade + ':' + COUNT,
-                      'Prepared Trade ' + currentTrade + '/' + COUNT + ' (' + DIRECTION + ' ' + LOT + ' ' + verification.verifiedSymbol + ')'
+                      'Prepared Trade ' + currentTrade + '/' + COUNT + ' (' + DIRECTION + ' ' + activeLot + ' ' + verification.verifiedSymbol + ')'
                     );
 
                     schedule(function() {
@@ -5264,7 +5503,7 @@ object WebTerminalScripts {
 
                       setPhase(
                         'TRADE_SUBMIT:' + currentTrade + ':' + COUNT,
-                        'Trade ' + currentTrade + '/' + COUNT + ': executing ' + DIRECTION + ' ' + LOT + ' ' + verification.verifiedSymbol + '...'
+                        'Trade ' + currentTrade + '/' + COUNT + ': executing ' + DIRECTION + ' ' + activeLot + ' ' + verification.verifiedSymbol + '...'
                       );
 
                       // Fire EXACTLY ONE click per authorized live trade — button click alone is NEVER counted as success!
@@ -5277,7 +5516,22 @@ object WebTerminalScripts {
 
                       let polls = 0;
                       let requoteAcceptCount = 0;
+                      let requoteWaitTicks = 0;
+                      let noConnWaitTicks = 0;
+                      const MAX_REQUOTE_ACCEPTS = 5;
                       const maxPolls = MAX_CONFIRM_POLLS;
+
+                      function isPureRequoteStatusText(txt) {
+                        const s = String(txt || '').toLowerCase();
+                        return /\b(?:requote|requoted|price changed)\b/.test(s) &&
+                          !/\b(?:not enough|no money|insufficient|disabled|market closed|invalid volume|invalid stops|invalid sl|invalid tp)\b/.test(s);
+                      }
+
+                      function isTransientNoConnectionStatus(txt) {
+                        const s = String(txt || '').toLowerCase();
+                        return /\bno connection\b/.test(s) &&
+                          !/\b(?:not enough|no money|insufficient|disabled|market closed|invalid|off quotes|rejected)\b/.test(s);
+                      }
 
                       async function finishRejectedAndCleanup(rawRejectMsg, formattedErrMsg) {
                         await dismissBlockingDialogsAndConfirmClear(8, 1400);
@@ -5288,7 +5542,7 @@ object WebTerminalScripts {
                           requestedSymbol: SYMBOL,
                           actualSymbol: activeSymbolName,
                           direction: DIRECTION,
-                          lot: LOT,
+                          lot: activeLot,
                           tradeIndex: currentTrade,
                           tradeCount: COUNT,
                           confirmedCount: confirmedCount,
@@ -5315,7 +5569,7 @@ object WebTerminalScripts {
                             requestedSymbol: SYMBOL,
                             actualSymbol: activeSymbolName,
                             direction: DIRECTION,
-                            lot: LOT,
+                            lot: activeLot,
                             tradeIndex: currentTrade + 1,
                             tradeCount: COUNT,
                             confirmedCount: confirmedCount,
@@ -5335,7 +5589,7 @@ object WebTerminalScripts {
                             requestedSymbol: SYMBOL,
                             actualSymbol: activeSymbolName,
                             direction: DIRECTION,
-                            lot: LOT,
+                            lot: activeLot,
                             tradeIndex: currentTrade,
                             tradeCount: COUNT,
                             confirmedCount: confirmedCount,
@@ -5358,18 +5612,19 @@ object WebTerminalScripts {
                         if (isCancelled()) return;
                         polls++;
 
-                        // 0. Instant Execution Requote handling (Option A): auto-accept updated price up to 2 times
+                        // 0. Instant Execution Requote handling: auto-accept updated price up to 5 times
                         const requoteAcceptBtn = findRequoteDialogAction('accept');
                         if (requoteAcceptBtn) {
-                          if (requoteAcceptCount < 2) {
+                          requoteWaitTicks = 0;
+                          if (requoteAcceptCount < MAX_REQUOTE_ACCEPTS) {
                             requoteAcceptCount++;
                             singleClick(requoteAcceptBtn);
                             setPhase(
                               'TRADE_CONFIRM:' + currentTrade + ':' + COUNT,
-                              'Requoted price accepted (' + requoteAcceptCount + '/2) — confirming Trade ' + currentTrade + '/' + COUNT + '...'
+                              'Requoted price accepted (' + requoteAcceptCount + '/' + MAX_REQUOTE_ACCEPTS + ') — confirming Trade ' + currentTrade + '/' + COUNT + '...'
                             );
-                            log('Requote received — accepted updated price (' + requoteAcceptCount + '/2)', false, false);
-                            polls = Math.min(polls, Math.max(0, maxPolls - 12));
+                            log('Requote received — accepted updated price (' + requoteAcceptCount + '/' + MAX_REQUOTE_ACCEPTS + ')', false, false);
+                            polls = Math.min(polls, Math.max(0, maxPolls - 15));
                             schedule(pollConfirmation, 450);
                             return;
                           }
@@ -5377,7 +5632,7 @@ object WebTerminalScripts {
                           if (requoteRejectBtn) {
                             singleClick(requoteRejectBtn);
                           }
-                          const maxRequoteErr = 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): Requoted more than 2 times';
+                          const maxRequoteErr = 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): Requoted more than ' + MAX_REQUOTE_ACCEPTS + ' times';
                           await finishRejectedAndCleanup('requote', maxRequoteErr);
                           return;
                         }
@@ -5388,15 +5643,59 @@ object WebTerminalScripts {
                         const rawStatusText = extractMt5StatusText(okBtn);
                         const statusText = (rawStatusText && !baseAlertTexts.has(rawStatusText)) ? rawStatusText : '';
 
-                        // 1. Inspect visible alert/dialog/status nodes FIRST for broker rejections (e.g. "Not enough money", "Trade is disabled")
+                        // 1. Inspect visible alert/dialog/status nodes FIRST for broker rejections (with transient requote & connection grace windows)
                         const dialogBrokerErr = findBlockingBrokerErrorInDialogs();
                         if (dialogBrokerErr && isBrokerErrorText(dialogBrokerErr)) {
-                          const errMsg = 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): ' + dialogBrokerErr.slice(0, 160);
+                          if (isPureRequoteStatusText(dialogBrokerErr) && requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
+                            requoteWaitTicks++;
+                            if (requoteWaitTicks === 1) {
+                              log('Requote detected — waiting for Accept price button...', false, false);
+                            }
+                            schedule(pollConfirmation, 320);
+                            return;
+                          }
+                          if (isTransientNoConnectionStatus(dialogBrokerErr) && noConnWaitTicks < 8) {
+                            noConnWaitTicks++;
+                            if (noConnWaitTicks === 1) {
+                              log('Terminal reported No connection during confirmation — waiting for WebSocket recovery...', false, false);
+                              try {
+                                window.dispatchEvent(new Event('online'));
+                                window.dispatchEvent(new Event('focus'));
+                              } catch (_) {}
+                            }
+                            schedule(pollConfirmation, 400);
+                            return;
+                          }
+                          const errMsg = isTransientNoConnectionStatus(dialogBrokerErr)
+                            ? 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): Broker Web Terminal reported No connection. Check Wi-Fi/VPN or open Web Terminal to verify.'
+                            : ('Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): ' + dialogBrokerErr.slice(0, 160));
                           await finishRejectedAndCleanup(dialogBrokerErr, errMsg);
                           return;
                         }
                         if (statusText && isBrokerErrorText(statusText)) {
-                          const errMsg = 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): ' + statusText.slice(0, 160);
+                          if (isPureRequoteStatusText(statusText) && requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
+                            requoteWaitTicks++;
+                            if (requoteWaitTicks === 1) {
+                              log('Requote detected — waiting for Accept price button...', false, false);
+                            }
+                            schedule(pollConfirmation, 320);
+                            return;
+                          }
+                          if (isTransientNoConnectionStatus(statusText) && noConnWaitTicks < 8) {
+                            noConnWaitTicks++;
+                            if (noConnWaitTicks === 1) {
+                              log('Terminal reported No connection during confirmation — waiting for WebSocket recovery...', false, false);
+                              try {
+                                window.dispatchEvent(new Event('online'));
+                                window.dispatchEvent(new Event('focus'));
+                              } catch (_) {}
+                            }
+                            schedule(pollConfirmation, 400);
+                            return;
+                          }
+                          const errMsg = isTransientNoConnectionStatus(statusText)
+                            ? 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): Broker Web Terminal reported No connection. Check Wi-Fi/VPN or open Web Terminal to verify.'
+                            : ('Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): ' + statusText.slice(0, 160));
                           await finishRejectedAndCleanup(statusText, errMsg);
                           return;
                         }
@@ -5406,6 +5705,15 @@ object WebTerminalScripts {
                           if (!baseErrorSet.has(term) && curLower.includes(term)) {
                             const lines = curText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
                             const snippet = (lines.find(l => l.toLowerCase().includes(term)) || term).slice(0, 140);
+                            if ((term === 'requote' || term === 'price changed' || isPureRequoteStatusText(snippet)) &&
+                              requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
+                              requoteWaitTicks++;
+                              if (requoteWaitTicks === 1) {
+                                log('Requote detected — waiting for Accept price button...', false, false);
+                              }
+                              schedule(pollConfirmation, 320);
+                              return;
+                            }
                             const errMsg = 'Trade ' + currentTrade + '/' + COUNT + ' rejected (' + confirmedCount + '/' + COUNT + ' opened): ' + snippet;
                             await finishRejectedAndCleanup(snippet, errMsg);
                             return;
@@ -5706,12 +6014,17 @@ object WebTerminalScripts {
 
                 const verifiedSession = hasVerifiedAccountSession(rawText, bodyLower, PLATFORM);
                 const hasSpinner = queryDeepAll('[role="progressbar"], [class*="spinner"], [class*="loader"], [class*="loading"]').some(isVisible);
+                const hasStandaloneNoConnection = /\bno connection\b/i.test(bodyLower) && !/\b(?:market watch|positions|trade)\b/i.test(bodyLower);
 
                 // Screenshot 1 reconnect flow: if terminal lost internet and returned to "Trading accounts" /
                 // "Connection closed or not established", tap green "Connect to account" button (NEVER "Remove") and wait for genuine connected telemetry!
-                if (isReconnectPrompt && !verifiedSession) {
+                if ((isReconnectPrompt || hasStandaloneNoConnection) && !verifiedSession) {
+                  try {
+                    window.dispatchEvent(new Event('online'));
+                    window.dispatchEvent(new Event('focus'));
+                  } catch (_) {}
                   const connectBtn = findConnectToAccountButton(ACCOUNT_LOGIN);
-                  if (connectBtn && reconnectClicks < 2 && (authPolls - lastReconnectAttemptPoll) >= 8) {
+                  if (connectBtn && reconnectClicks < 3 && (authPolls - lastReconnectAttemptPoll) >= 8) {
                     reconnectClicks++;
                     lastReconnectAttemptPoll = authPolls;
                     authPolls++;
@@ -5721,7 +6034,7 @@ object WebTerminalScripts {
                     schedule(checkAuthAndStart, 500);
                     return;
                   }
-                  if (reconnectClicks > 0 && authPolls < 28) {
+                  if ((reconnectClicks > 0 || hasStandaloneNoConnection) && authPolls < 28) {
                     authPolls++;
                     setPhase('AUTH', 'Waiting for account reconnect...');
                     schedule(checkAuthAndStart, 500);
@@ -5750,7 +6063,7 @@ object WebTerminalScripts {
                 }
 
                 if (!verifiedSession || hasSpinner) {
-                  if (authPolls < 16) {
+                  if (authPolls < 24) {
                     authPolls++;
                     setPhase('AUTH', 'Confirming live balance & account session inside ' + PLATFORM + '...');
                     schedule(checkAuthAndStart, 400);

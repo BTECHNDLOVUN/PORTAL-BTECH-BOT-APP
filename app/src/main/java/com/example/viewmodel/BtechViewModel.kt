@@ -3,7 +3,9 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BtechPreferencesRepository
@@ -12,19 +14,24 @@ import com.example.model.AuthErrorClassifier
 import com.example.model.AuthFailureReason
 import com.example.model.BrokerCatalog
 import com.example.model.BrokerSymbolResolver
+import com.example.model.BtechAppNotification
 import com.example.model.BubbleGlowStyle
 import com.example.model.DiscoveredBrokerCatalog
 import com.example.model.ExecutionStepLog
 import com.example.model.NavStyle
+import com.example.model.NotificationCategory
 import com.example.model.PlatformType
+import com.example.model.RobotScheduleConfig
 import com.example.model.SavedAccount
 import com.example.model.SimulatedSignalRequest
 import com.example.model.TradeChannelSignal
 import com.example.model.TradeDirection
+import com.example.service.BtechNotificationHelper
 import com.example.service.BtechOverlayService
 import com.example.service.FloatingOverlayMonitor
 import com.example.service.OverlayActionEvent
 import com.example.service.OverlayStateBus
+import com.example.service.RobotScheduleManager
 import com.example.webterminal.WebTerminalEngine
 import com.example.webterminal.WebTerminalStatus
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +90,17 @@ data class AppUiState(
     val discoveredCatalogsByKey: Map<String, DiscoveredBrokerCatalog> = emptyMap(),
     val toastMessage: String? = null,
     val toastIsError: Boolean = false,
+    val autoAdjustMinLot: Boolean = false,
+    val autoAdjustMinLotMaxCap: String = "",
+    val maxDeviationPoints: Int = 20,
+    val bubbleTapOpensApp: Boolean = true,
+    val robotSchedule: RobotScheduleConfig = RobotScheduleConfig(),
+    val isDeviceOnline: Boolean = true,
+    val allowTradingNotifications: Boolean = true,
+    val activeRobotAlertsEnabled: Boolean = true,
+    val portalApiKey: String = "",
+    val notifications: List<BtechAppNotification> = emptyList(),
+    val unreadNotificationsCount: Int = 0,
 )
 
 private enum class PendingOverlayTarget {
@@ -103,7 +121,12 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
 
     val webStatus: kotlinx.coroutines.flow.StateFlow<WebTerminalStatus> = webEngine.status
 
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     init {
+        BtechNotificationHelper.ensureChannels(getApplication())
+        registerConnectivityObserver()
         viewModelScope.launch {
             repo.dataFlow.collectLatest { saved ->
                 _uiState.update { state ->
@@ -131,9 +154,22 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                         customTerminalUrl = state.customTerminalUrl.ifEmpty {
                             saved.savedAccountsByBroker[state.selectedBroker]?.terminalUrl ?: ""
                         },
+                        autoAdjustMinLot = saved.autoAdjustMinLot,
+                        autoAdjustMinLotMaxCap = saved.autoAdjustMinLotMaxCap,
+                        maxDeviationPoints = saved.maxDeviationPoints,
+                        bubbleTapOpensApp = saved.bubbleTapOpensApp,
+                        robotSchedule = saved.robotSchedule,
+                        allowTradingNotifications = saved.allowTradingNotifications,
+                        activeRobotAlertsEnabled = saved.activeRobotAlertsEnabled,
+                        portalApiKey = saved.portalApiKey,
+                        notifications = saved.notificationsHistory,
+                        unreadNotificationsCount = saved.notificationsHistory.count { !it.read },
                     )
                 }
                 syncOverlayMetadata()
+                if (saved.hasRobot && saved.robotSchedule.enabled && saved.robotSchedule.mode == com.example.model.RobotScheduleMode.AUTO) {
+                    RobotScheduleManager.applySchedule(getApplication(), saved.robotSchedule)
+                }
             }
         }
 
@@ -209,6 +245,10 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                 isConnected = account?.authenticated == true,
                 isDarkTheme = state.isDarkTheme,
                 bubbleGlowStyle = state.bubbleGlowStyle,
+                autoAdjustMinLot = state.autoAdjustMinLot,
+                autoAdjustMinLotMaxCap = state.autoAdjustMinLotMaxCap,
+                maxDeviationPoints = state.maxDeviationPoints,
+                bubbleTapOpensApp = state.bubbleTapOpensApp,
             )
         }
     }
@@ -537,13 +577,78 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun isDeviceOnline(): Boolean {
+    private fun registerConnectivityObserver() {
+        runCatching {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            connectivityManager = cm
+            _uiState.update { it.copy(isDeviceOnline = isDeviceOnline()) }
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    _uiState.update { it.copy(isDeviceOnline = true) }
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    val netOnline = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    _uiState.update { it.copy(isDeviceOnline = netOnline || isDeviceOnline()) }
+                }
+
+                override fun onLost(network: Network) {
+                    _uiState.update { it.copy(isDeviceOnline = isDeviceOnline(excludingNetwork = network)) }
+                }
+
+                override fun onUnavailable() {
+                    _uiState.update { it.copy(isDeviceOnline = isDeviceOnline()) }
+                }
+            }
+            networkCallback = callback
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, callback)
+        }
+    }
+
+    fun recheckNetworkConnectivity() {
+        val online = isDeviceOnline()
+        _uiState.update { it.copy(isDeviceOnline = online) }
+        if (!online) {
+            showToast("Still offline — check Wi-Fi or mobile data", isError = true)
+        }
+    }
+
+    override fun onCleared() {
+        runCatching {
+            val cb = networkCallback
+            if (cb != null) {
+                connectivityManager?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
+        super.onCleared()
+    }
+
+    private fun isDeviceOnline(excludingNetwork: Network? = null): Boolean {
         return runCatching {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return true
-            val network = cm.activeNetwork ?: return false
-            val caps = cm.getNetworkCapabilities(network) ?: return false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val networks = buildList {
+                cm.activeNetwork?.let { add(it) }
+                @Suppress("DEPRECATION")
+                runCatching { cm.allNetworks }.getOrNull()?.forEach { add(it) }
+            }.distinct().filter { it != excludingNetwork }
+            if (networks.isEmpty()) return false
+            networks.any { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@any false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            }
         }.getOrDefault(true)
     }
 
@@ -830,6 +935,10 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSimulateDialog() {
         val state = _uiState.value
+        if (!state.isRunning) {
+            showToast("Press START first to run the robot before trade testing", isError = true)
+            return
+        }
         if (state.allowedSymbols.isEmpty()) {
             showToast("Add at least one symbol in Symbols first", isError = true)
             return
@@ -848,6 +957,11 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeSimulatedTrade(request: SimulatedSignalRequest) {
         val state = _uiState.value
+        if (!state.isRunning) {
+            showToast("Press START first to run the robot before trade testing", isError = true)
+            OverlayStateBus.appendLog("Trade Testing blocked: start the robot first.", isError = true)
+            return
+        }
         val account = state.savedAccount
         if (account == null || account.login.isBlank()) {
             showToast("No broker login details saved", isError = true)
@@ -860,11 +974,25 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         _uiState.update { it.copy(showSimulateDialog = false) }
+        dispatchTradeInformationNotification(
+            symbol = request.symbol,
+            direction = request.direction,
+            takeProfit = request.takeProfit,
+            stopLoss = request.stopLoss,
+        )
         webEngine.executeSimulatedTrade(
             account = account,
             signal = request.copy(platform = request.platform ?: account.platform),
+            autoAdjustMinLot = state.autoAdjustMinLot,
+            autoAdjustMinLotMaxCap = state.autoAdjustMinLotMaxCap,
+            maxDeviationPoints = state.maxDeviationPoints,
         ) { success, summary ->
             showToast(summary, isError = !success)
+            dispatchExecutionResultNotification(
+                robotName = _uiState.value.botName,
+                summary = summary,
+                success = success,
+            )
         }
     }
 
@@ -954,6 +1082,166 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = name.trim()
         if (trimmed.isNotEmpty()) {
             viewModelScope.launch { repo.setProfileName(trimmed) }
+        }
+    }
+
+    fun setAutoAdjustMinLot(enabled: Boolean) {
+        viewModelScope.launch { repo.setAutoAdjustMinLot(enabled) }
+        OverlayStateBus.updateSnapshot { it.copy(autoAdjustMinLot = enabled) }
+        showToast(
+            if (enabled) "Minimum lot auto-adjust: Auto"
+            else "Minimum lot auto-adjust: Off"
+        )
+    }
+
+    fun setAutoAdjustMinLotMaxCap(cap: String) {
+        val trimmed = cap.trim()
+        val parsed = trimmed.toDoubleOrNull()
+        val normalized = if (parsed != null && parsed > 0.0) trimmed else ""
+        viewModelScope.launch { repo.setAutoAdjustMinLotMaxCap(normalized) }
+        OverlayStateBus.updateSnapshot { it.copy(autoAdjustMinLotMaxCap = normalized) }
+        showToast(
+            if (normalized.isEmpty()) "Auto lot safety cap: No limit"
+            else "Auto lot safety cap: max $normalized lots"
+        )
+    }
+
+    fun setMaxDeviationPoints(points: Int) {
+        val clamped = points.coerceIn(0, 500)
+        viewModelScope.launch { repo.setMaxDeviationPoints(clamped) }
+        OverlayStateBus.updateSnapshot { it.copy(maxDeviationPoints = clamped) }
+        showToast(
+            if (clamped == 0) "Max deviation: Off (exact price)"
+            else "Max deviation set to $clamped points"
+        )
+    }
+
+    fun setBubbleTapOpensApp(opensApp: Boolean) {
+        viewModelScope.launch { repo.setBubbleTapOpensApp(opensApp) }
+        OverlayStateBus.updateSnapshot { it.copy(bubbleTapOpensApp = opensApp) }
+        showToast(
+            if (opensApp) "Bubble tap: Opens app + monitor"
+            else "Bubble tap: Expands monitor only"
+        )
+    }
+
+    fun saveRobotSchedule(schedule: RobotScheduleConfig) {
+        viewModelScope.launch { repo.saveRobotSchedule(schedule) }
+        RobotScheduleManager.applySchedule(getApplication(), schedule)
+        val msg = when {
+            schedule.mode == com.example.model.RobotScheduleMode.MANUAL ->
+                "Robot schedule set to Manual (Start/Stop yourself)"
+            !schedule.enabled ->
+                "Auto schedule saved (currently paused)"
+            else -> {
+                val window = "${RobotScheduleManager.formatTime(schedule.startHour, schedule.startMinute)} - ${RobotScheduleManager.formatTime(schedule.stopHour, schedule.stopMinute)}"
+                val cadence = if (schedule.repeatDaily) "Daily" else RobotScheduleManager.formatDate(schedule.specificDateMillis)
+                "Auto schedule active: $window ($cadence)"
+            }
+        }
+        showToast(msg)
+    }
+
+    fun setAllowTradingNotifications(enabled: Boolean) {
+        viewModelScope.launch { repo.setAllowTradingNotifications(enabled) }
+        showToast(
+            if (enabled) "Trading notifications enabled"
+            else "Trading notifications paused",
+        )
+    }
+
+    fun setActiveRobotAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repo.setActiveRobotAlertsEnabled(enabled) }
+        val bot = _uiState.value.botName
+        showToast(
+            if (enabled) "$bot alert channel enabled"
+            else "$bot alert channel muted",
+        )
+    }
+
+    fun regeneratePortalApiKey() {
+        viewModelScope.launch {
+            repo.regeneratePortalApiKey()
+            showToast("New Portal API key generated")
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch { repo.markAllNotificationsRead() }
+    }
+
+    fun clearNotifications() {
+        viewModelScope.launch { repo.clearNotifications() }
+        showToast("Notifications cleared")
+    }
+
+    private fun dispatchTradeInformationNotification(
+        symbol: String,
+        direction: TradeDirection,
+        takeProfit: String,
+        stopLoss: String,
+    ) {
+        val state = _uiState.value
+        val title = getApplication<Application>().getString(com.example.R.string.notif_trade_info_title)
+        val body = BtechNotificationHelper.formatTradeInformationBody(
+            direction = direction,
+            symbol = symbol,
+            takeProfit = takeProfit,
+            stopLoss = stopLoss,
+        )
+        val timestamp = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        viewModelScope.launch {
+            repo.appendNotification(
+                BtechAppNotification(
+                    id = "sig_${System.currentTimeMillis()}",
+                    title = title,
+                    body = body,
+                    category = NotificationCategory.SIGNAL,
+                    timestamp = timestamp,
+                    read = false,
+                ),
+            )
+        }
+        if (state.allowTradingNotifications && state.activeRobotAlertsEnabled) {
+            BtechNotificationHelper.postSignalNotification(
+                context = getApplication(),
+                title = title,
+                body = body,
+                channelId = BtechNotificationHelper.CHANNEL_TRADING_ALERTS,
+            )
+        }
+    }
+
+    private fun dispatchExecutionResultNotification(
+        robotName: String,
+        summary: String,
+        success: Boolean,
+    ) {
+        val state = _uiState.value
+        val title = if (success) "$robotName · Trade Executed" else "$robotName · Execution Notice"
+        val cleanBody = summary.trim().ifBlank {
+            if (success) "Trade order executed." else "Trade order could not be completed."
+        }
+        val timestamp = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        viewModelScope.launch {
+            repo.appendNotification(
+                BtechAppNotification(
+                    id = "exec_${System.currentTimeMillis()}",
+                    title = title,
+                    body = cleanBody,
+                    category = NotificationCategory.EXECUTION,
+                    timestamp = timestamp,
+                    read = false,
+                ),
+            )
+        }
+        if (state.allowTradingNotifications && state.activeRobotAlertsEnabled) {
+            BtechNotificationHelper.postSignalNotification(
+                context = getApplication(),
+                title = title,
+                body = cleanBody,
+                channelId = BtechNotificationHelper.CHANNEL_ROBOT_EXECUTION,
+            )
         }
     }
 }

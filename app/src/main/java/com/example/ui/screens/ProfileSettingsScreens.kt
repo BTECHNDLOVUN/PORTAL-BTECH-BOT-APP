@@ -51,12 +51,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
@@ -64,12 +70,17 @@ import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +92,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,6 +104,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,9 +121,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -122,9 +138,15 @@ import com.example.R
 import com.example.model.BrokerCatalog
 import com.example.model.BubbleGlowStyle
 import com.example.model.NavStyle
+import com.example.model.NotificationCategory
+import com.example.model.RobotScheduleConfig
+import com.example.service.BtechNotificationHelper
+import com.example.model.RobotScheduleMode
 import com.example.model.SimulatedSignalRequest
 import com.example.model.TradeDirection
 import com.example.service.OverlayStateBus
+import com.example.service.RobotScheduleManager
+import java.util.Calendar
 import com.example.ui.components.BtechCard
 import com.example.ui.components.BtechPrimaryButton
 import com.example.ui.components.BtechSecondaryButton
@@ -152,10 +174,17 @@ fun ProfileScreen(
     onSaveCustomColors: (List<String>) -> Unit = {},
     onSelectNavStyle: (NavStyle) -> Unit,
     onSelectBubbleGlowStyle: (BubbleGlowStyle) -> Unit = {},
+    onToggleAutoAdjustMinLot: (Boolean) -> Unit = {},
+    onSetAutoAdjustMinLotMaxCap: (String) -> Unit = {},
+    onSetMaxDeviationPoints: (Int) -> Unit = {},
+    onSetBubbleTapOpensApp: (Boolean) -> Unit = {},
+    onSaveRobotSchedule: (RobotScheduleConfig) -> Unit = {},
 ) {
     val extra = LocalBtechColors.current
+    val context = LocalContext.current
     var showEditName by remember { mutableStateOf(false) }
     var showCustomColor by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(
         modifier = Modifier
@@ -165,7 +194,7 @@ fun ProfileScreen(
     ) {
         PageHeader(
             title = "My profile",
-            subtitle = "Client details and appearance preferences.",
+            subtitle = "Client details, appearance, and robot execution controls.",
         )
 
         BtechCard(padding = PaddingValues(14.dp)) {
@@ -195,7 +224,52 @@ fun ProfileScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(14.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = extra.surface2,
+            border = BorderStroke(1.dp, extra.line),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val tabs = listOf(
+                    Triple(0, "APPEARANCE", "profile_tab_appearance"),
+                    Triple(1, "ROBOT & TRADE", "profile_tab_robot_trade"),
+                )
+                tabs.forEach { (tabIdx, label, tag) ->
+                    val active = selectedTab == tabIdx
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { selectedTab = tabIdx }
+                            .testTag(tag),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(18.dp))
+        if (selectedTab == 0) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -359,27 +433,30 @@ fun ProfileScreen(
                                 color = if (active) MaterialTheme.colorScheme.primary else extra.line,
                             ),
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
+                                        .align(Alignment.CenterStart)
                                         .size(14.dp)
                                         .clip(CircleShape)
                                         .background(dotBrush)
                                         .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
                                 )
-                                Spacer(modifier = Modifier.width(7.dp))
                                 Text(
                                     text = style.label,
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
                                     color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 18.dp),
                                 )
                             }
                         }
@@ -436,6 +513,647 @@ fun ProfileScreen(
                 }
             }
         }
+        } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Minimum lot adjustment", style = MaterialTheme.typography.titleMedium)
+            BtechStatusPill(
+                text = if (state.autoAdjustMinLot) "AUTO" else "OFF",
+                containerColor = if (state.autoAdjustMinLot) extra.green.copy(alpha = 0.14f) else extra.surface2,
+                contentColor = if (state.autoAdjustMinLot) extra.green else extra.muted,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BtechCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = "Minimum lot adjustment",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Lot volume behaviour", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (state.autoAdjustMinLot) {
+                    "Auto: If your symbol lot is below the broker's minimum allowed volume, the robot automatically raises it to that symbol's minimum (within your safety cap)."
+                } else {
+                    "Off (Default): The robot uses your exact entered lot and rejects the order if it is below the broker's minimum volume."
+                },
+                fontSize = 11.sp,
+                color = extra.muted,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onToggleAutoAdjustMinLot(false) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("min_lot_mode_off"),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!state.autoAdjustMinLot) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (!state.autoAdjustMinLot) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (!state.autoAdjustMinLot) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text("OFF", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+                Button(
+                    onClick = { onToggleAutoAdjustMinLot(true) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("min_lot_mode_auto"),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.autoAdjustMinLot) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (state.autoAdjustMinLot) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (state.autoAdjustMinLot) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text("AUTO", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+            }
+
+            if (state.autoAdjustMinLot) {
+                var capInput by remember(state.autoAdjustMinLotMaxCap) {
+                    mutableStateOf(state.autoAdjustMinLotMaxCap)
+                }
+                val capPresets = listOf("" to "UNLIMITED", "0.05" to "0.05", "0.10" to "0.10", "0.20" to "0.20", "0.50" to "0.50")
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = extra.line)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Safety max lot cap", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        text = if (state.autoAdjustMinLotMaxCap.isBlank()) "Unlimited" else "Max ${state.autoAdjustMinLotMaxCap} lots",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Prevents auto-adjustment from placing orders larger than your risk limit when a symbol requires a high minimum lot.",
+                    fontSize = 11.sp,
+                    color = extra.muted,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    capPresets.forEach { (value, label) ->
+                        val active = state.autoAdjustMinLotMaxCap == value ||
+                            (value.isNotEmpty() && state.autoAdjustMinLotMaxCap.toDoubleOrNull() != null &&
+                                state.autoAdjustMinLotMaxCap.toDoubleOrNull() == value.toDoubleOrNull())
+                        Button(
+                            onClick = { onSetAutoAdjustMinLotMaxCap(value) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("min_lot_cap_${if (value.isEmpty()) "unlimited" else value}"),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (active) MaterialTheme.colorScheme.primary else extra.surface2,
+                                contentColor = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                            ),
+                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else extra.line),
+                        ) {
+                            Text(label, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = capInput,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) {
+                                capInput = filtered
+                            }
+                        },
+                        singleLine = true,
+                        label = { Text("Custom cap (lots)") },
+                        placeholder = { Text("e.g. 0.15") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("min_lot_cap_input"),
+                    )
+                    val parsedCap = capInput.trim().toDoubleOrNull()
+                    val canApplyCap = capInput.isBlank() || (parsedCap != null && parsedCap > 0.0)
+                    Button(
+                        onClick = {
+                            val normalized = if (capInput.isBlank()) "" else capInput.trim()
+                            onSetAutoAdjustMinLotMaxCap(normalized)
+                        },
+                        enabled = canApplyCap,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("min_lot_cap_apply_button"),
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text("APPLY", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Max execution deviation", style = MaterialTheme.typography.titleMedium)
+            BtechStatusPill(
+                text = if (state.maxDeviationPoints <= 0) "OFF (0 PTS)" else "${state.maxDeviationPoints} PTS",
+                containerColor = if (state.maxDeviationPoints > 0) extra.accentSoft else extra.surface2,
+                contentColor = if (state.maxDeviationPoints > 0) MaterialTheme.colorScheme.primary else extra.muted,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BtechCard {
+            var deviationInput by remember(state.maxDeviationPoints) {
+                mutableStateOf(state.maxDeviationPoints.toString())
+            }
+            val deviationPresets = listOf(0 to "OFF", 10 to "10", 20 to "20", 35 to "35", 50 to "50")
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = "Max execution deviation",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Instant execution slippage tolerance", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Applied to order deviation fields during execution and Instant Execution requote retries (0–500 points).",
+                fontSize = 11.sp,
+                color = extra.muted,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                deviationPresets.forEach { (pts, label) ->
+                    val active = state.maxDeviationPoints == pts
+                    Button(
+                        onClick = { onSetMaxDeviationPoints(pts) },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("deviation_preset_$pts"),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (active) MaterialTheme.colorScheme.primary else extra.surface2,
+                            contentColor = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                        ),
+                        border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else extra.line),
+                    ) {
+                        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = deviationInput,
+                    onValueChange = { raw ->
+                        deviationInput = raw.filter { it.isDigit() }.take(3)
+                    },
+                    singleLine = true,
+                    label = { Text("Custom points (0–500)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("deviation_custom_input"),
+                )
+                val parsedPts = deviationInput.toIntOrNull()
+                Button(
+                    onClick = {
+                        parsedPts?.let { onSetMaxDeviationPoints(it.coerceIn(0, 500)) }
+                    },
+                    enabled = parsedPts != null && parsedPts in 0..500,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("deviation_apply_button"),
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Text("APPLY", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Floating bubble tap", style = MaterialTheme.typography.titleMedium)
+            BtechStatusPill(
+                text = if (state.bubbleTapOpensApp) "OPEN + MONITOR" else "MONITOR ONLY",
+                containerColor = extra.accentSoft,
+                contentColor = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BtechCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.OpenInBrowser,
+                    contentDescription = "Floating bubble tap behaviour",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Floating avatar tap action", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (state.bubbleTapOpensApp) {
+                    "Open App + Monitor: Tapping the floating robot avatar brings BTECH FINANCE to the front and opens the live execution monitor."
+                } else {
+                    "Monitor Only: Tapping the floating avatar expands the live monitor over whatever app you are using without switching apps."
+                },
+                fontSize = 11.sp,
+                color = extra.muted,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onSetBubbleTapOpensApp(true) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("bubble_tap_open_app"),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.bubbleTapOpensApp) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (state.bubbleTapOpensApp) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (state.bubbleTapOpensApp) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text(
+                        "OPEN + MONITOR",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = { onSetBubbleTapOpensApp(false) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("bubble_tap_monitor_only"),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!state.bubbleTapOpensApp) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (!state.bubbleTapOpensApp) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (!state.bubbleTapOpensApp) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text(
+                        "MONITOR ONLY",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+        val sched = state.robotSchedule
+        val isAutoSchedule = sched.mode == RobotScheduleMode.AUTO
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Robot schedule", style = MaterialTheme.typography.titleMedium)
+            BtechStatusPill(
+                text = when {
+                    !isAutoSchedule -> "MANUAL"
+                    sched.enabled -> "AUTO ACTIVE"
+                    else -> "AUTO PAUSED"
+                },
+                containerColor = if (isAutoSchedule && sched.enabled) extra.green.copy(alpha = 0.14f) else extra.accentSoft,
+                contentColor = if (isAutoSchedule && sched.enabled) extra.green else MaterialTheme.colorScheme.primary,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+
+        BtechCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Schedule,
+                    contentDescription = "Robot schedule",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Start & stop mode", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (isAutoSchedule) {
+                    "Auto: The robot starts and stops on your scheduled time even when the app is closed or screen is locked."
+                } else {
+                    "Manual: Start and stop the robot yourself from the Home screen."
+                },
+                fontSize = 11.sp,
+                color = extra.muted,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        onSaveRobotSchedule(sched.copy(mode = RobotScheduleMode.MANUAL, enabled = false))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("schedule_mode_manual"),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!isAutoSchedule) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (!isAutoSchedule) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (!isAutoSchedule) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text("MANUAL", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+                Button(
+                    onClick = {
+                        onSaveRobotSchedule(sched.copy(mode = RobotScheduleMode.AUTO, enabled = true))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("schedule_mode_auto"),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isAutoSchedule) MaterialTheme.colorScheme.primary else extra.surface2,
+                        contentColor = if (isAutoSchedule) Color.White else MaterialTheme.colorScheme.onSurface,
+                    ),
+                    border = BorderStroke(1.dp, if (isAutoSchedule) MaterialTheme.colorScheme.primary else extra.line),
+                ) {
+                    Text("AUTO", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                }
+            }
+
+            if (isAutoSchedule) {
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = extra.line)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Enable auto schedule", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(
+                            text = if (sched.enabled) "Scheduled alarms armed" else "Paused — alarms cancelled",
+                            fontSize = 11.sp,
+                            color = extra.muted,
+                        )
+                    }
+                    Switch(
+                        checked = sched.enabled,
+                        onCheckedChange = { checked ->
+                            onSaveRobotSchedule(sched.copy(enabled = checked))
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.testTag("schedule_enabled_switch"),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        onSaveRobotSchedule(sched.copy(startHour = h, startMinute = m, enabled = true))
+                                    },
+                                    sched.startHour,
+                                    sched.startMinute,
+                                    true,
+                                ).show()
+                            }
+                            .testTag("schedule_start_time_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = extra.surface2,
+                        border = BorderStroke(1.dp, extra.line),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AccessTime,
+                                contentDescription = "Pick start time",
+                                tint = extra.green,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("START TIME", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = extra.muted)
+                                Text(
+                                    text = RobotScheduleManager.formatTime(sched.startHour, sched.startMinute),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        onSaveRobotSchedule(sched.copy(stopHour = h, stopMinute = m, enabled = true))
+                                    },
+                                    sched.stopHour,
+                                    sched.stopMinute,
+                                    true,
+                                ).show()
+                            }
+                            .testTag("schedule_stop_time_button"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = extra.surface2,
+                        border = BorderStroke(1.dp, extra.line),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AccessTime,
+                                contentDescription = "Pick stop time",
+                                tint = extra.red,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("STOP TIME", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = extra.muted)
+                                Text(
+                                    text = RobotScheduleManager.formatTime(sched.stopHour, sched.stopMinute),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSaveRobotSchedule(sched.copy(repeatDaily = true)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("schedule_cadence_daily"),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (sched.repeatDaily) MaterialTheme.colorScheme.primary else extra.surface2,
+                            contentColor = if (sched.repeatDaily) Color.White else MaterialTheme.colorScheme.onSurface,
+                        ),
+                        border = BorderStroke(1.dp, if (sched.repeatDaily) MaterialTheme.colorScheme.primary else extra.line),
+                    ) {
+                        Text("REPEAT DAILY", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val cal = Calendar.getInstance().apply {
+                                val savedDate = sched.specificDateMillis
+                                if (savedDate != null && savedDate > 0L) {
+                                    timeInMillis = savedDate
+                                }
+                            }
+                            DatePickerDialog(
+                                context,
+                                { _, y, m, d ->
+                                    val picked = Calendar.getInstance().apply {
+                                        set(Calendar.YEAR, y)
+                                        set(Calendar.MONTH, m)
+                                        set(Calendar.DAY_OF_MONTH, d)
+                                        set(Calendar.HOUR_OF_DAY, 0)
+                                        set(Calendar.MINUTE, 0)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                    onSaveRobotSchedule(
+                                        sched.copy(
+                                            repeatDaily = false,
+                                            specificDateMillis = picked.timeInMillis,
+                                            enabled = true,
+                                        )
+                                    )
+                                },
+                                cal.get(Calendar.YEAR),
+                                cal.get(Calendar.MONTH),
+                                cal.get(Calendar.DAY_OF_MONTH),
+                            ).show()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("schedule_cadence_date"),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (!sched.repeatDaily) MaterialTheme.colorScheme.primary else extra.surface2,
+                            contentColor = if (!sched.repeatDaily) Color.White else MaterialTheme.colorScheme.onSurface,
+                        ),
+                        border = BorderStroke(1.dp, if (!sched.repeatDaily) MaterialTheme.colorScheme.primary else extra.line),
+                    ) {
+                        Icon(Icons.Filled.CalendarToday, contentDescription = "Pick specific date", modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (sched.repeatDaily) "PICK DATE" else RobotScheduleManager.formatDate(sched.specificDateMillis),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                val summaryWindow = "${RobotScheduleManager.formatTime(sched.startHour, sched.startMinute)} – ${RobotScheduleManager.formatTime(sched.stopHour, sched.stopMinute)}"
+                val summaryCadence = if (sched.repeatDaily) "Daily" else RobotScheduleManager.formatDate(sched.specificDateMillis)
+                Text(
+                    text = if (sched.enabled) {
+                        "Active window: $summaryWindow · $summaryCadence"
+                    } else {
+                        "Saved window: $summaryWindow · $summaryCadence (paused)"
+                    },
+                    fontSize = 11.sp,
+                    color = if (sched.enabled) extra.green else extra.muted,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("schedule_summary_text"),
+                )
+            }
+        }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
     }
 
     if (showEditName) {
@@ -518,17 +1236,17 @@ private fun NavStyleMiniPreview(style: NavStyle, hasRobot: Boolean) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(66.dp),
+            .height(68.dp),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, extra.line),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Top 25% strip
+            // Top 40% header strip (27dp of 68dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(16.dp)
+                    .height(27.dp)
                     .align(Alignment.TopStart)
                     .background(extra.navStrip),
             ) {
@@ -542,11 +1260,11 @@ private fun NavStyleMiniPreview(style: NavStyle, hasRobot: Boolean) {
                     )
                 }
             }
-            // Bottom 75% preview items
+            // Bottom 60% preview items: active 24dp circle lifts -7dp from 22dp (15..39dp -> center 27dp exact 50/50 split)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 16.dp, start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    .padding(top = 22.dp, start = 4.dp, end = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 previewItems.forEachIndexed { idx, (label, icon) ->
@@ -571,19 +1289,18 @@ private fun NavStyleMiniPreview(style: NavStyle, hasRobot: Boolean) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 2.dp)
-                                .offset(y = if (isRaised) (-8).dp else 0.dp)
-                                .size(28.dp)
+                                .offset(y = if (isRaised) (-7).dp else 0.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(fill)
-                                .border(if (isRaised) 3.dp else 0.dp, ring, CircleShape),
+                                .border(if (isRaised) 2.5.dp else 0.dp, ring, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = tint,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(13.dp),
                             )
                         }
                         Text(
@@ -1125,12 +1842,14 @@ private fun ColorNumericField(
 
 @Composable
 fun SettingsScreen(
+    onOpenNotifications: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenWebTerminal: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val extra = LocalBtechColors.current
     val items = listOf(
+        Triple(Icons.Filled.Notifications, "Notifications", "Trading alerts, robot channels & API key") to onOpenNotifications,
         Triple(Icons.Filled.Terminal, "Execution Log & Simulator", "View real-time signal & WebView automation steps") to onOpenLogs,
         Triple(Icons.Filled.Info, "Inspect Live Web Terminal", "View the embedded MT4/MT5 WebView directly") to onOpenWebTerminal,
         Triple(Icons.AutoMirrored.Filled.HelpOutline, "Help & Support", "Overlay & Web Terminal setup tips") to {
@@ -1152,16 +1871,22 @@ fun SettingsScreen(
     ) {
         PageHeader(
             title = "Settings",
-            subtitle = "Diagnostics, live WebView inspection, and help for your BTECH app.",
+            subtitle = "Notifications, diagnostics, live WebView inspection, and help for your BTECH app.",
         )
 
         BtechCard(padding = PaddingValues(6.dp)) {
             items.forEachIndexed { idx, (meta, action) ->
+                val testTagName = when (meta.second) {
+                    "Notifications" -> "settings_notifications_row"
+                    "Execution Log & Simulator" -> "settings_logs_row"
+                    else -> "settings_row_$idx"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(onClick = action)
-                        .padding(horizontal = 10.dp, vertical = 14.dp),
+                        .padding(horizontal = 10.dp, vertical = 14.dp)
+                        .testTag(testTagName),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -1187,6 +1912,423 @@ fun SettingsScreen(
                 }
                 if (idx < items.lastIndex) {
                     HorizontalDivider(color = extra.line)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotificationSettingsScreen(
+    state: AppUiState,
+    onToggleAllowTradingNotifications: (Boolean) -> Unit,
+    onToggleActiveRobotAlerts: (Boolean) -> Unit,
+    onRegenerateApiKey: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val extra = LocalBtechColors.current
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("notification_settings_back"),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Back")
+        }
+
+        PageHeader(
+            title = "Notifications",
+            subtitle = "Manage trading signal alerts, robot execution channels, and system sound controls.",
+        )
+
+        BtechCard(padding = PaddingValues(18.dp)) {
+            Text(
+                text = "Trading notifications",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Allow trading notifications",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = state.allowTradingNotifications,
+                    onCheckedChange = onToggleAllowTradingNotifications,
+                    modifier = Modifier.testTag("allow_trading_notifications_switch"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { BtechNotificationHelper.openAppNotificationSettings(context) }
+                    .testTag("android_notification_settings_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = extra.surface2,
+                border = BorderStroke(1.dp, extra.line),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Android notification settings",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Open the system controls for channels, sound and alert importance.",
+                            fontSize = 12.sp,
+                            color = extra.muted,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "Open Android notification settings",
+                        tint = extra.muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Text(
+                text = "Current trading channels",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val apiKeyDisplay = state.portalApiKey.ifBlank { "Generating API key..." }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp)),
+                shape = RoundedCornerShape(14.dp),
+                color = extra.surface2,
+                border = BorderStroke(1.dp, extra.line),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(enabled = state.portalApiKey.isNotBlank()) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("BTECH Portal API Key", state.portalApiKey))
+                                onShowMessage("Portal API key copied")
+                            },
+                    ) {
+                        Text(
+                            text = state.botName.ifBlank { "BTECH SCALPER V2.3" },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = apiKeyDisplay,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = extra.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (state.portalApiKey.isNotBlank()) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = "Copy API key",
+                                    tint = extra.muted,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onRegenerateApiKey,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("regenerate_portal_api_key_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Regenerate API key",
+                            tint = extra.muted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Switch(
+                        checked = state.activeRobotAlertsEnabled,
+                        onCheckedChange = onToggleActiveRobotAlerts,
+                        modifier = Modifier.testTag("active_robot_channel_switch"),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        BtechNotificationHelper.openChannelNotificationSettings(
+                            context = context,
+                            channelId = BtechNotificationHelper.CHANNEL_TRADING_ALERTS,
+                        )
+                    }
+                    .testTag("trading_alerts_channel_row"),
+                shape = RoundedCornerShape(14.dp),
+                color = extra.surface2,
+                border = BorderStroke(1.dp, extra.line),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Trading alerts channel",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Manage",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extra.muted,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        BtechNotificationHelper.openChannelNotificationSettings(
+                            context = context,
+                            channelId = BtechNotificationHelper.CHANNEL_ROBOT_EXECUTION,
+                        )
+                    }
+                    .testTag("robot_execution_channel_row"),
+                shape = RoundedCornerShape(14.dp),
+                color = extra.surface2,
+                border = BorderStroke(1.dp, extra.line),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Robot execution channel",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Manage",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = extra.muted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NotificationsInboxScreen(
+    state: AppUiState,
+    onMarkAllRead: () -> Unit,
+    onClearAll: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val extra = LocalBtechColors.current
+
+    LaunchedEffect(Unit) {
+        onMarkAllRead()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("notifications_inbox_back"),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Back")
+        }
+
+        PageHeader(
+            title = "Notifications",
+            subtitle = "Signal alerts, trade updates, and BTECH FINANCE announcements.",
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BtechSecondaryButton(
+                text = "NOTIFICATION SETTINGS",
+                onClick = onOpenNotificationSettings,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("inbox_open_notification_settings"),
+            )
+            if (state.notifications.isNotEmpty()) {
+                BtechSecondaryButton(
+                    text = "CLEAR ALL",
+                    onClick = onClearAll,
+                    modifier = Modifier.testTag("inbox_clear_notifications"),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        if (state.notifications.isEmpty()) {
+            BtechCard(padding = PaddingValues(24.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(extra.surface3),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsNone,
+                            contentDescription = "No notifications",
+                            tint = extra.muted,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "No notifications yet",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Incoming trading signals, execution updates, and BTECH FINANCE notices will appear here.",
+                        fontSize = 12.sp,
+                        color = extra.muted,
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                state.notifications.forEach { item ->
+                    val (pillBg, pillFg) = when (item.category) {
+                        NotificationCategory.SIGNAL -> extra.accentSoft to MaterialTheme.colorScheme.primary
+                        NotificationCategory.EXECUTION -> extra.green.copy(alpha = 0.14f) to extra.green
+                        NotificationCategory.ANNOUNCEMENT -> extra.surface3 to MaterialTheme.colorScheme.onSurface
+                    }
+                    BtechCard(padding = PaddingValues(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BtechStatusPill(
+                                text = item.category.label.uppercase(),
+                                containerColor = pillBg,
+                                contentColor = pillFg,
+                            )
+                            Text(
+                                text = item.timestamp,
+                                fontSize = 11.sp,
+                                color = extra.muted,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = item.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = item.body,
+                            fontSize = 12.5.sp,
+                            color = extra.muted,
+                        )
+                    }
                 }
             }
         }
@@ -1472,7 +2614,11 @@ fun SimulateTradeDialog(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Make sure you enter your broker's minimum lot for this symbol to avoid errors.",
+                    text = if (state.autoAdjustMinLot) {
+                        "Auto lot adjust is ON: lots below your broker's minimum will be adjusted up automatically."
+                    } else {
+                        "Make sure you enter your broker's minimum lot for this symbol to avoid errors."
+                    },
                     fontSize = 10.sp,
                     color = extra.muted,
                 )

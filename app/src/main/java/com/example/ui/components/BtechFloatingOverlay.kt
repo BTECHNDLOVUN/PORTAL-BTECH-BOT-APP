@@ -46,8 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -185,12 +188,12 @@ fun BtechFloatingOverlay(
                 shadowElevation = 18.dp,
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // Draggable Hero Header matching .float-panel-hero (170.dp for comfortable height)
+                    // Draggable Hero Header matching .float-panel-hero (170.dp, original un-darkened image)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(170.dp)
-                            .background(Color(0xFF0B0E18))
+                            .background(Color.White)
                             .pointerInput(maxW, maxH) {
                                 detectDragGestures { change, dragAmount ->
                                     change.consume()
@@ -206,48 +209,42 @@ fun BtechFloatingOverlay(
                             alignment = BiasAlignment(0f, -0.16f),
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        0.0f to Color(0xB8000000),
-                                        0.85f to Color(0x1E000000),
-                                    ),
-                                ),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.35f to Color(0x10000000),
-                                        1.0f to Color(0xB3000000),
-                                    ),
-                                ),
-                        )
 
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(start = 15.dp, top = 11.dp, end = 48.dp),
+                                .padding(start = 12.dp, top = 12.dp, end = 48.dp),
                         ) {
                             Text(
                                 text = snapshot.botName,
                                 color = Color.White,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color(0xCC000000),
+                                        offset = Offset(0f, 1.5f),
+                                        blurRadius = 4f,
+                                    ),
+                                ),
                             )
                             Text(
                                 text = snapshot.botOwner,
-                                color = Color.White,
+                                color = Color(0xFFF1F5F9),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 3.dp),
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color(0xCC000000),
+                                        offset = Offset(0f, 1f),
+                                        blurRadius = 3f,
+                                    ),
+                                ),
+                                modifier = Modifier.padding(top = 1.dp),
                             )
                         }
 
@@ -255,7 +252,7 @@ fun BtechFloatingOverlay(
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 15.dp, end = 15.dp, bottom = 12.dp),
+                                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -263,15 +260,22 @@ fun BtechFloatingOverlay(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF4CE28C)),
+                                    .background(Color(0xFF4ADE80)),
                             )
                             Text(
                                 text = "Server: $connStatus · ${snapshot.serverName}",
-                                color = Color(0xFF57E69D),
+                                color = Color(0xFF68EDA6),
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    shadow = Shadow(
+                                        color = Color(0xD9000000),
+                                        offset = Offset(0f, 1f),
+                                        blurRadius = 3f,
+                                    ),
+                                ),
                             )
                         }
 
@@ -537,12 +541,11 @@ fun GlowingBubbleAvatar(
         else -> Color(glowStyle.hex.toColorInt())
     }
 
-    val isDarkStyle = glowColor.luminance() < 0.08f
-    val haloColor = if (isDarkStyle) Color(0xFF0F172A) else glowColor
-    val rimColor = when {
-        !glowEnabled -> idleBorderColor
-        isDarkStyle -> Color(0xFF64748B)
-        else -> lerp(glowColor, Color.White, 0.25f)
+    val haloColor = glowColor
+    val rimColor = if (!glowEnabled) {
+        idleBorderColor
+    } else {
+        lerp(glowColor, Color.White, 0.25f)
     }
 
     Box(

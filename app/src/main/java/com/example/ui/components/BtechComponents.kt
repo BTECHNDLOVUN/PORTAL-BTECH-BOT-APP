@@ -85,6 +85,7 @@ import com.example.ui.theme.LocalBtechColors
 fun BtechTopBar(
     overHero: Boolean,
     onNotificationClick: () -> Unit,
+    unreadNotificationsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalBtechColors.current
@@ -138,25 +139,39 @@ fun BtechTopBar(
             )
         }
 
-        IconButton(
-            onClick = onNotificationClick,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(if (overHero) Color.Black.copy(alpha = 0.34f) else extra.surface2)
-                .border(
-                    width = 1.dp,
-                    color = if (overHero) Color.White.copy(alpha = 0.35f) else extra.line,
-                    shape = CircleShape,
+        Box {
+            IconButton(
+                onClick = onNotificationClick,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (overHero) Color.Black.copy(alpha = 0.34f) else extra.surface2)
+                    .border(
+                        width = 1.dp,
+                        color = if (overHero) Color.White.copy(alpha = 0.35f) else extra.line,
+                        shape = CircleShape,
+                    )
+                    .testTag("notifications_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.NotificationsNone,
+                    contentDescription = "Notifications",
+                    tint = if (overHero) Color.White else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(19.dp),
                 )
-                .testTag("notifications_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.NotificationsNone,
-                contentDescription = "Notifications",
-                tint = if (overHero) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(19.dp),
-            )
+            }
+            if (unreadNotificationsCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-3).dp, y = 3.dp)
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .border(1.5.dp, Color.White, CircleShape)
+                        .testTag("notifications_unread_dot"),
+                )
+            }
         }
     }
 }
@@ -204,7 +219,7 @@ fun BtechBottomNav(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp),
+                .height(84.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, extra.line),
@@ -217,11 +232,11 @@ fun BtechBottomNav(
                     label = "nav_indicator",
                 )
 
-                // Top 25% header strip
+                // Top 40% header strip (34dp of 84dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(20.dp)
+                        .height(34.dp)
                         .align(Alignment.TopStart)
                         .background(extra.navStrip),
                 ) {
@@ -237,11 +252,12 @@ fun BtechBottomNav(
                     }
                 }
 
-                // Bottom 75% nav items (lifted active circles cleanly cross the 25%/75% boundary)
+                // Bottom 60% nav items: inactive icons sit cleanly below 34dp (35..53dp),
+                // active raised 32dp circle lifts by -10dp to span 18..50dp -> center EXACTLY at 34dp (50/50 split)
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 20.dp, start = 6.dp, end = 6.dp, bottom = 4.dp),
+                        .padding(top = 28.dp, start = 6.dp, end = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     items.forEach { dest ->
@@ -249,7 +265,7 @@ fun BtechBottomNav(
                         val tint = if (isActive) MaterialTheme.colorScheme.primary else extra.muted
                         val isRaised = isActive && navStyle != NavStyle.INDICATOR
                         val iconLift by animateDpAsState(
-                            targetValue = if (isRaised) (-11).dp else 0.dp,
+                            targetValue = if (isRaised) (-10).dp else 0.dp,
                             label = "icon_lift",
                         )
                         val circleFill = when {
@@ -274,13 +290,12 @@ fun BtechBottomNav(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .padding(top = 2.dp)
                                     .offset(y = iconLift)
-                                    .size(36.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(circleFill)
                                     .border(
-                                        width = if (isRaised) 4.dp else 0.dp,
+                                        width = if (isRaised) 3.dp else 0.dp,
                                         color = ringColor,
                                         shape = CircleShape,
                                     ),
@@ -290,7 +305,7 @@ fun BtechBottomNav(
                                     imageVector = dest.icon,
                                     contentDescription = dest.label,
                                     tint = tint,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                             Text(
@@ -301,7 +316,7 @@ fun BtechBottomNav(
                                 maxLines = 1,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 2.dp),
+                                    .padding(bottom = 1.dp),
                             )
                         }
                     }
@@ -760,7 +775,7 @@ fun AnimatedSuccessCheckIcon(
     ) {
         val w = size.width
         val h = size.height
-        val strokeWidth = w * 0.085f
+        val strokeWidth = w * 0.044f
         val radius = (minOf(w, h) - strokeWidth) / 2f
 
         drawCircle(
@@ -846,7 +861,7 @@ fun AnimatedFailureCrossIcon(
     ) {
         val w = size.width
         val h = size.height
-        val strokeWidth = w * 0.085f
+        val strokeWidth = w * 0.044f
         val radius = (minOf(w, h) - strokeWidth) / 2f
 
         drawCircle(

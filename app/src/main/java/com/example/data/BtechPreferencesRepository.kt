@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.local.AllowedSymbolEntity
@@ -12,12 +13,17 @@ import com.example.data.local.BtechDatabase
 import com.example.data.local.SavedAccountEntity
 import com.example.model.AllowedSymbolConfig
 import com.example.model.BrokerSymbolResolver
+import com.example.model.BtechAppNotification
 import com.example.model.BubbleGlowStyle
 import com.example.model.DiscoveredBrokerCatalog
 import com.example.model.NavStyle
+import com.example.model.NotificationCategory
 import com.example.model.PlatformType
+import com.example.model.RobotScheduleConfig
+import com.example.model.RobotScheduleMode
 import com.example.model.SavedAccount
 import com.example.model.TradeDirection
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -38,6 +44,15 @@ data class PersistedBtechData(
     val navStyle: NavStyle = NavStyle.INDICATOR,
     val bubbleGlowStyle: BubbleGlowStyle = BubbleGlowStyle.AUTO,
     val profileName: String = "BTECH Client",
+    val autoAdjustMinLot: Boolean = false,
+    val autoAdjustMinLotMaxCap: String = "",
+    val maxDeviationPoints: Int = 20,
+    val bubbleTapOpensApp: Boolean = true,
+    val robotSchedule: RobotScheduleConfig = RobotScheduleConfig(),
+    val allowTradingNotifications: Boolean = true,
+    val activeRobotAlertsEnabled: Boolean = true,
+    val portalApiKey: String = "",
+    val notificationsHistory: List<BtechAppNotification> = emptyList(),
     val allowedSymbols: List<AllowedSymbolConfig> = emptyList(),
     val savedAccount: SavedAccount? = null,
     val savedAccountsByBroker: Map<String, SavedAccount> = emptyMap(),
@@ -59,6 +74,22 @@ class BtechPreferencesRepository(private val context: Context) {
         val NAV_STYLE = stringPreferencesKey("nav_style")
         val BUBBLE_GLOW_STYLE = stringPreferencesKey("bubble_glow_style")
         val PROFILE_NAME = stringPreferencesKey("profile_name")
+        val AUTO_ADJUST_MIN_LOT = booleanPreferencesKey("auto_adjust_min_lot")
+        val AUTO_ADJUST_MIN_LOT_MAX_CAP = stringPreferencesKey("auto_adjust_min_lot_max_cap")
+        val MAX_DEVIATION_POINTS = intPreferencesKey("max_deviation_points")
+        val BUBBLE_TAP_OPENS_APP = booleanPreferencesKey("bubble_tap_opens_app")
+        val SCHEDULE_ENABLED = booleanPreferencesKey("schedule_enabled")
+        val SCHEDULE_MODE = stringPreferencesKey("schedule_mode")
+        val SCHEDULE_START_HOUR = intPreferencesKey("schedule_start_hour")
+        val SCHEDULE_START_MINUTE = intPreferencesKey("schedule_start_minute")
+        val SCHEDULE_STOP_HOUR = intPreferencesKey("schedule_stop_hour")
+        val SCHEDULE_STOP_MINUTE = intPreferencesKey("schedule_stop_minute")
+        val SCHEDULE_REPEAT_DAILY = booleanPreferencesKey("schedule_repeat_daily")
+        val SCHEDULE_DATE_MILLIS = stringPreferencesKey("schedule_date_millis")
+        val ALLOW_TRADING_NOTIFICATIONS = booleanPreferencesKey("allow_trading_notifications")
+        val ACTIVE_ROBOT_ALERTS_ENABLED = booleanPreferencesKey("active_robot_alerts_enabled")
+        val PORTAL_API_KEY = stringPreferencesKey("portal_api_key")
+        val NOTIFICATIONS_HISTORY_JSON = stringPreferencesKey("notifications_history_json")
         val ALLOWED_SYMBOLS = stringPreferencesKey("allowed_symbols_json")
         val SAVED_ACCOUNT = stringPreferencesKey("saved_account_json")
         val DISCOVERED_CATALOGS = stringPreferencesKey("discovered_symbol_catalogs_json")
@@ -83,6 +114,24 @@ class BtechPreferencesRepository(private val context: Context) {
             navStyle = NavStyle.fromId(prefs[Keys.NAV_STYLE] ?: NavStyle.INDICATOR.id),
             bubbleGlowStyle = BubbleGlowStyle.fromId(prefs[Keys.BUBBLE_GLOW_STYLE]),
             profileName = prefs[Keys.PROFILE_NAME] ?: "BTECH Client",
+            autoAdjustMinLot = prefs[Keys.AUTO_ADJUST_MIN_LOT] ?: false,
+            autoAdjustMinLotMaxCap = prefs[Keys.AUTO_ADJUST_MIN_LOT_MAX_CAP] ?: "",
+            maxDeviationPoints = (prefs[Keys.MAX_DEVIATION_POINTS] ?: 20).coerceIn(0, 500),
+            bubbleTapOpensApp = prefs[Keys.BUBBLE_TAP_OPENS_APP] ?: true,
+            robotSchedule = RobotScheduleConfig(
+                enabled = prefs[Keys.SCHEDULE_ENABLED] ?: false,
+                mode = RobotScheduleMode.fromId(prefs[Keys.SCHEDULE_MODE]),
+                startHour = (prefs[Keys.SCHEDULE_START_HOUR] ?: 8).coerceIn(0, 23),
+                startMinute = (prefs[Keys.SCHEDULE_START_MINUTE] ?: 0).coerceIn(0, 59),
+                stopHour = (prefs[Keys.SCHEDULE_STOP_HOUR] ?: 17).coerceIn(0, 23),
+                stopMinute = (prefs[Keys.SCHEDULE_STOP_MINUTE] ?: 0).coerceIn(0, 59),
+                repeatDaily = prefs[Keys.SCHEDULE_REPEAT_DAILY] ?: true,
+                specificDateMillis = prefs[Keys.SCHEDULE_DATE_MILLIS]?.toLongOrNull(),
+            ),
+            allowTradingNotifications = prefs[Keys.ALLOW_TRADING_NOTIFICATIONS] ?: true,
+            activeRobotAlertsEnabled = prefs[Keys.ACTIVE_ROBOT_ALERTS_ENABLED] ?: true,
+            portalApiKey = prefs[Keys.PORTAL_API_KEY].orEmpty(),
+            notificationsHistory = decodeNotifications(prefs[Keys.NOTIFICATIONS_HISTORY_JSON]),
             allowedSymbols = symbolEntities.map { it.toModel() },
             savedAccount = activeAccount,
             savedAccountsByBroker = mappedAccounts.associateBy { it.broker },
@@ -90,6 +139,7 @@ class BtechPreferencesRepository(private val context: Context) {
         )
     }.onStart {
         migrateLegacyPrefsToRoomIfNeeded()
+        ensureNotificationDefaults()
     }
 
     private suspend fun migrateLegacyPrefsToRoomIfNeeded() {
@@ -167,6 +217,104 @@ class BtechPreferencesRepository(private val context: Context) {
     suspend fun setProfileName(name: String) {
         context.btechDataStore.edit { it[Keys.PROFILE_NAME] = name }
     }
+
+    suspend fun setAutoAdjustMinLot(enabled: Boolean) {
+        context.btechDataStore.edit { it[Keys.AUTO_ADJUST_MIN_LOT] = enabled }
+    }
+
+    suspend fun setAutoAdjustMinLotMaxCap(cap: String) {
+        context.btechDataStore.edit { it[Keys.AUTO_ADJUST_MIN_LOT_MAX_CAP] = cap.trim() }
+    }
+
+    suspend fun setMaxDeviationPoints(points: Int) {
+        context.btechDataStore.edit { it[Keys.MAX_DEVIATION_POINTS] = points.coerceIn(0, 500) }
+    }
+
+    suspend fun setBubbleTapOpensApp(opensApp: Boolean) {
+        context.btechDataStore.edit { it[Keys.BUBBLE_TAP_OPENS_APP] = opensApp }
+    }
+
+    suspend fun saveRobotSchedule(schedule: RobotScheduleConfig) {
+        context.btechDataStore.edit { prefs ->
+            prefs[Keys.SCHEDULE_ENABLED] = schedule.enabled
+            prefs[Keys.SCHEDULE_MODE] = schedule.mode.id
+            prefs[Keys.SCHEDULE_START_HOUR] = schedule.startHour.coerceIn(0, 23)
+            prefs[Keys.SCHEDULE_START_MINUTE] = schedule.startMinute.coerceIn(0, 59)
+            prefs[Keys.SCHEDULE_STOP_HOUR] = schedule.stopHour.coerceIn(0, 23)
+            prefs[Keys.SCHEDULE_STOP_MINUTE] = schedule.stopMinute.coerceIn(0, 59)
+            prefs[Keys.SCHEDULE_REPEAT_DAILY] = schedule.repeatDaily
+            if (schedule.specificDateMillis != null) {
+                prefs[Keys.SCHEDULE_DATE_MILLIS] = schedule.specificDateMillis.toString()
+            } else {
+                prefs.remove(Keys.SCHEDULE_DATE_MILLIS)
+            }
+        }
+    }
+
+    private suspend fun ensureNotificationDefaults() {
+        val prefs = context.btechDataStore.data.first()
+        val hasKey = !prefs[Keys.PORTAL_API_KEY].isNullOrBlank()
+        val hasHistory = prefs.contains(Keys.NOTIFICATIONS_HISTORY_JSON)
+        if (hasKey && hasHistory) return
+        context.btechDataStore.edit { mutable ->
+            if (mutable[Keys.PORTAL_API_KEY].isNullOrBlank()) {
+                mutable[Keys.PORTAL_API_KEY] = generatePortalApiKey()
+            }
+            if (!mutable.contains(Keys.NOTIFICATIONS_HISTORY_JSON)) {
+                val welcome = listOf(
+                    BtechAppNotification(
+                        id = "welcome_btech_notice",
+                        title = "Welcome to BTECH FINANCE",
+                        body = "Signal alerts, robot executions, and BTECH maintenance notices will appear here.",
+                        category = NotificationCategory.ANNOUNCEMENT,
+                        timestamp = "Ready",
+                        read = true,
+                    ),
+                )
+                mutable[Keys.NOTIFICATIONS_HISTORY_JSON] = encodeNotifications(welcome)
+            }
+        }
+    }
+
+    suspend fun setAllowTradingNotifications(enabled: Boolean) {
+        context.btechDataStore.edit { it[Keys.ALLOW_TRADING_NOTIFICATIONS] = enabled }
+    }
+
+    suspend fun setActiveRobotAlertsEnabled(enabled: Boolean) {
+        context.btechDataStore.edit { it[Keys.ACTIVE_ROBOT_ALERTS_ENABLED] = enabled }
+    }
+
+    suspend fun regeneratePortalApiKey(): String {
+        val nextKey = generatePortalApiKey()
+        context.btechDataStore.edit { it[Keys.PORTAL_API_KEY] = nextKey }
+        return nextKey
+    }
+
+    suspend fun appendNotification(item: BtechAppNotification) {
+        context.btechDataStore.edit { prefs ->
+            val current = decodeNotifications(prefs[Keys.NOTIFICATIONS_HISTORY_JSON])
+            val updated = (listOf(item) + current).take(50)
+            prefs[Keys.NOTIFICATIONS_HISTORY_JSON] = encodeNotifications(updated)
+        }
+    }
+
+    suspend fun markAllNotificationsRead() {
+        context.btechDataStore.edit { prefs ->
+            val current = decodeNotifications(prefs[Keys.NOTIFICATIONS_HISTORY_JSON])
+            if (current.any { !it.read }) {
+                prefs[Keys.NOTIFICATIONS_HISTORY_JSON] = encodeNotifications(current.map { it.copy(read = true) })
+            }
+        }
+    }
+
+    suspend fun clearNotifications() {
+        context.btechDataStore.edit { prefs ->
+            prefs[Keys.NOTIFICATIONS_HISTORY_JSON] = "[]"
+        }
+    }
+
+    private fun generatePortalApiKey(): String =
+        UUID.randomUUID().toString().replace("-", "").lowercase()
 
     suspend fun getDiscoveredCatalog(
         broker: String,
@@ -416,5 +564,45 @@ class BtechPreferencesRepository(private val context: Context) {
             root.put(key, obj)
         }
         return root.toString()
+    }
+
+    private fun decodeNotifications(raw: String?): List<BtechAppNotification> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val cat = runCatching {
+                        NotificationCategory.valueOf(obj.optString("category", "SIGNAL"))
+                    }.getOrDefault(NotificationCategory.SIGNAL)
+                    add(
+                        BtechAppNotification(
+                            id = obj.optString("id", "notif_$i"),
+                            title = obj.optString("title", "Trade Information"),
+                            body = obj.optString("body", ""),
+                            category = cat,
+                            timestamp = obj.optString("timestamp", ""),
+                            read = obj.optBoolean("read", false),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeNotifications(items: List<BtechAppNotification>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("title", item.title)
+            obj.put("body", item.body)
+            obj.put("category", item.category.name)
+            obj.put("timestamp", item.timestamp)
+            obj.put("read", item.read)
+            arr.put(obj)
+        }
+        return arr.toString()
     }
 }

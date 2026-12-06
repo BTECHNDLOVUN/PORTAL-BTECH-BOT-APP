@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -37,13 +38,18 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
 import com.example.MainActivity
 import com.example.R
+import com.example.data.BtechPreferencesRepository
 import com.example.model.BubbleGlowStyle
 import com.example.webterminal.WebTerminalEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -55,6 +61,8 @@ class BtechOverlayService : Service() {
     companion object {
         private const val CHANNEL_ID = "btech_overlay_monitor"
         private const val NOTIFICATION_ID = 4102
+        const val ACTION_SCHEDULE_START = "com.example.overlay.SCHEDULE_START"
+        const val ACTION_SCHEDULE_STOP = "com.example.overlay.SCHEDULE_STOP"
 
         fun canDrawOverlays(context: Context): Boolean {
             return Settings.canDrawOverlays(context)
@@ -67,6 +75,35 @@ class BtechOverlayService : Service() {
             } else {
                 context.startService(intent)
             }
+        }
+
+        fun startScheduled(context: Context) {
+            val intent = Intent(context, BtechOverlayService::class.java).apply {
+                action = ACTION_SCHEDULE_START
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stopScheduled(context: Context) {
+            WebTerminalEngine.getInstance(context.applicationContext).cancelActiveTradeRun(
+                reason = "Scheduled stop time reached — robot stopped automatically.",
+                markAsStopped = true,
+            )
+            WebTerminalEngine.getInstance(context.applicationContext).stopBalancePolling()
+            OverlayStateBus.updateSnapshot {
+                it.copy(
+                    isRunning = false,
+                    isExecuting = false,
+                    statusPill = "STOPPED",
+                    statusDetail = "Robot stopped automatically by schedule.",
+                )
+            }
+            OverlayStateBus.appendLog("Auto schedule: Robot stopped on schedule.")
+            stop(context)
         }
 
         fun stop(context: Context) {
@@ -117,6 +154,8 @@ class BtechOverlayService : Service() {
     private var footerCopyView: TextView? = null
     private var lastRenderedStepSignature: String? = null
     private var lastRenderedDarkTheme: Boolean? = null
+    private var robotWakeLock: PowerManager.WakeLock? = null
+    private var keepAliveJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -139,6 +178,9 @@ class BtechOverlayService : Service() {
             return
         }
 
+        acquireRobotWakeLock()
+        startKeepAliveLoop()
+
         runCatching {
             createWebViewFallbackHost()
             createBubbleView()
@@ -151,15 +193,88 @@ class BtechOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_SCHEDULE_START -> {
+                serviceScope.launch {
+                    val saved = runCatching { BtechPreferencesRepository(applicationContext).dataFlow.first() }.getOrNull()
+                    if (saved != null && saved.hasRobot) {
+                        val acc = saved.savedAccount
+                        OverlayStateBus.updateSnapshot {
+                            it.copy(
+                                isRunning = true,
+                                botName = saved.botName,
+                                botOwner = saved.botOwner,
+                                serverName = acc?.server ?: "Not connected",
+                                accentHex = saved.accentHex,
+                                isDarkTheme = saved.isDarkTheme,
+                                bubbleGlowStyle = saved.bubbleGlowStyle,
+                                autoAdjustMinLot = saved.autoAdjustMinLot,
+                                autoAdjustMinLotMaxCap = saved.autoAdjustMinLotMaxCap,
+                                maxDeviationPoints = saved.maxDeviationPoints,
+                                bubbleTapOpensApp = saved.bubbleTapOpensApp,
+                                isConnected = acc?.authenticated == true,
+                                statusTitle = "Trade Channel monitor",
+                                statusDetail = "Robot started automatically by schedule.",
+                                statusPill = "LIVE",
+                            )
+                        }
+                        OverlayStateBus.appendLog("Auto schedule: Robot started automatically", isSuccess = true)
+                        WebTerminalEngine.getInstance(applicationContext).startBalancePolling(acc)
+                    }
+                }
+            }
+            ACTION_SCHEDULE_STOP -> {
+                stopScheduled(applicationContext)
+            }
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        keepAliveJob?.cancel()
+        keepAliveJob = null
+        releaseRobotWakeLock()
         bubbleGlowAnimator?.cancel()
         bubbleGlowAnimator = null
         serviceScope.cancel()
         removeViewsSafely()
         super.onDestroy()
+    }
+
+    private fun acquireRobotWakeLock() {
+        if (robotWakeLock?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        robotWakeLock = runCatching {
+            pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "btech:RobotWakeLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.getOrNull()
+    }
+
+    private fun releaseRobotWakeLock() {
+        runCatching {
+            if (robotWakeLock?.isHeld == true) {
+                robotWakeLock?.release()
+            }
+        }
+        robotWakeLock = null
+    }
+
+    private fun startKeepAliveLoop() {
+        keepAliveJob?.cancel()
+        keepAliveJob = serviceScope.launch {
+            while (isActive) {
+                delay(12_000L)
+                if (OverlayStateBus.snapshot.value.isRunning) {
+                    acquireRobotWakeLock()
+                    val savedAcc = runCatching {
+                        BtechPreferencesRepository(applicationContext).dataFlow.first().savedAccount
+                    }.getOrNull()
+                    WebTerminalEngine.getInstance(applicationContext).keepSessionAwake(savedAcc)
+                }
+            }
+        }
     }
 
     private fun observeSnapshot() {
@@ -464,7 +579,10 @@ class BtechOverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        togglePanel()
+                        showPanel()
+                        if (OverlayStateBus.snapshot.value.bubbleTapOpensApp) {
+                            bringAppToForeground()
+                        }
                     }
                     true
                 }
@@ -545,13 +663,8 @@ class BtechOverlayService : Service() {
         }
 
         val pulse = 0.5f + 0.5f * sin(phase * 2.0 * PI * 6.0).toFloat()
-        val isDarkStyle = ColorUtils.calculateLuminance(baseColor) < 0.08
-        val haloColor = if (isDarkStyle) "#0F172A".toColorInt() else baseColor
-        val rimColor = if (isDarkStyle) {
-            "#64748B".toColorInt()
-        } else {
-            ColorUtils.blendARGB(baseColor, Color.WHITE, 0.25f)
-        }
+        val haloColor = baseColor
+        val rimColor = ColorUtils.blendARGB(baseColor, Color.WHITE, 0.25f)
 
         glowView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -604,10 +717,10 @@ class BtechOverlayService : Service() {
             elevation = 16 * density
         }
 
-        // Hero Header (draggable, matches HTML prototype .float-panel-hero: ~170dp)
+        // Hero Header (draggable, ~170dp, original un-darkened image)
         val hero = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(170))
-            setBackgroundColor("#0B0E18".toColorInt())
+            setBackgroundColor(Color.WHITE)
         }
 
         val heroImg = ImageView(this).apply {
@@ -620,48 +733,27 @@ class BtechOverlayService : Service() {
         }
         hero.addView(heroImg)
 
-        val scrimLeft = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf("#B8000000".toColorInt(), "#1E000000".toColorInt()),
-            )
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val scrimBottom = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf("#10000000".toColorInt(), "#B3000000".toColorInt()),
-            )
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        hero.addView(scrimLeft)
-        hero.addView(scrimBottom)
-
         val titleStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START,
-            ).apply { setMargins(dp(14), dp(12), dp(48), 0) }
+            ).apply { setMargins(dp(12), dp(12), dp(48), 0) }
         }
         val titleTv = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(4f, 0f, 1.5f, 0xCC000000.toInt())
         }
         val ownerTv = TextView(this).apply {
-            setTextColor("#E2E5EB".toColorInt())
+            setTextColor("#F1F5F9".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             maxLines = 1
+            setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt())
         }
         titleStack.addView(titleTv)
         titleStack.addView(ownerTv)
@@ -670,14 +762,15 @@ class BtechOverlayService : Service() {
         tvOwner = ownerTv
 
         val serverTv = TextView(this).apply {
-            setTextColor("#57E69D".toColorInt())
+            setTextColor("#68EDA6".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(3f, 0f, 1f, 0xD9000000.toInt())
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START,
-            ).apply { setMargins(dp(14), 0, dp(14), dp(12)) }
+            ).apply { setMargins(dp(12), 0, dp(12), dp(10)) }
         }
         hero.addView(serverTv)
         tvServerLine = serverTv
@@ -1057,6 +1150,17 @@ class BtechOverlayService : Service() {
     private fun hidePanel() {
         isPanelExpanded = false
         panelView?.visibility = View.GONE
+    }
+
+    private fun bringAppToForeground() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        runCatching { startActivity(intent) }
     }
 
     private fun createWebViewFallbackHost() {

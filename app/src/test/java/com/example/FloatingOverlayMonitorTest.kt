@@ -362,4 +362,100 @@ class FloatingOverlayMonitorTest {
         repo.setBubbleGlowStyle(BubbleGlowStyle.AUTO)
         OverlayStateBus.updateSnapshot { it.copy(bubbleGlowStyle = BubbleGlowStyle.AUTO) }
     }
+
+    @Test
+    fun `Deep Sky Blue glow, autoAdjustMinLot, and RobotScheduleConfig persist and compute schedule windows`() = runBlocking {
+        assertEquals("Deep Sky Blue", BubbleGlowStyle.DARK_STYLE.label)
+        assertEquals("#00BFFF", BubbleGlowStyle.DARK_STYLE.hex)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BtechPreferencesRepository(context)
+
+        repo.setAutoAdjustMinLot(true)
+        assertTrue(repo.dataFlow.first().autoAdjustMinLot)
+        repo.setAutoAdjustMinLot(false)
+        assertFalse(repo.dataFlow.first().autoAdjustMinLot)
+
+        val schedule = com.example.model.RobotScheduleConfig(
+            enabled = true,
+            mode = com.example.model.RobotScheduleMode.AUTO,
+            startHour = 22,
+            startMinute = 30,
+            stopHour = 6,
+            stopMinute = 15,
+            repeatDaily = true,
+        )
+        repo.saveRobotSchedule(schedule)
+        val saved = repo.dataFlow.first().robotSchedule
+        assertTrue(saved.enabled)
+        assertEquals(com.example.model.RobotScheduleMode.AUTO, saved.mode)
+        assertEquals(22, saved.startHour)
+        assertEquals(30, saved.startMinute)
+        assertEquals(6, saved.stopHour)
+        assertEquals(15, saved.stopMinute)
+        assertTrue(saved.repeatDaily)
+
+        val fixedNow = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 2, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nextStart = com.example.service.RobotScheduleManager.computeNextStartMillis(schedule, fixedNow)
+        val nextStop = com.example.service.RobotScheduleManager.computeNextStopMillis(schedule, fixedNow, nextStart)
+        assertNotNull(nextStart)
+        assertNotNull(nextStop)
+        assertTrue(nextStart!! > fixedNow)
+        assertTrue(nextStop!! > fixedNow)
+
+        // Reset schedule to manual default
+        repo.saveRobotSchedule(com.example.model.RobotScheduleConfig())
+
+        val script = WebTerminalScripts.buildTradeScript(
+            symbol = "US30",
+            direction = "BUY",
+            lot = "0.01",
+            stopLoss = "",
+            takeProfit = "",
+            comment = "BTECH-EA",
+            tradeCount = 5,
+            platform = "MT5",
+            broker = "Exness",
+            server = "Exness-MT5Trial10",
+            autoAdjustMinLot = true,
+            autoAdjustMinLotMaxCap = "0.05",
+            maxDeviationPoints = 35,
+        )
+        assertTrue(script.contains("MAX_REQUOTE_ACCEPTS = 5"))
+        assertTrue(script.contains("AUTO_ADJUST_MIN_LOT = true"))
+        assertTrue(script.contains("AUTO_ADJUST_MIN_LOT_CAP = 0.05"))
+        assertTrue(script.contains("MAX_DEVIATION_POINTS = 35"))
+        assertTrue(script.contains("trySelectMt5Row"))
+        assertTrue(script.contains("isPureRequoteStatusText"))
+        assertTrue(script.contains("isGlobalTerminalStatusBarNode"))
+        assertTrue(script.contains("isTransientNoConnectionText"))
+        assertTrue(script.contains("isTransientNoConnectionStatus"))
+    }
+
+    @Test
+    fun `auto min lot safety cap, deviation points, and bubble tap mode persist through repository`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BtechPreferencesRepository(context)
+
+        repo.setAutoAdjustMinLotMaxCap("0.05")
+        repo.setMaxDeviationPoints(35)
+        repo.setBubbleTapOpensApp(false)
+
+        val saved = repo.dataFlow.first()
+        assertEquals("0.05", saved.autoAdjustMinLotMaxCap)
+        assertEquals(35, saved.maxDeviationPoints)
+        assertFalse(saved.bubbleTapOpensApp)
+
+        // Reset defaults
+        repo.setAutoAdjustMinLotMaxCap("")
+        repo.setMaxDeviationPoints(20)
+        repo.setBubbleTapOpensApp(true)
+        val reset = repo.dataFlow.first()
+        assertEquals("", reset.autoAdjustMinLotMaxCap)
+        assertEquals(20, reset.maxDeviationPoints)
+        assertTrue(reset.bubbleTapOpensApp)
+    }
 }

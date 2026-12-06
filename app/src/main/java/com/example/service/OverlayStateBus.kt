@@ -65,6 +65,10 @@ data class OverlaySnapshot(
     val executionCompleted: Boolean = false,
     val isDarkTheme: Boolean = false,
     val bubbleGlowStyle: com.example.model.BubbleGlowStyle = com.example.model.BubbleGlowStyle.AUTO,
+    val autoAdjustMinLot: Boolean = false,
+    val autoAdjustMinLotMaxCap: String = "",
+    val maxDeviationPoints: Int = 20,
+    val bubbleTapOpensApp: Boolean = true,
     val lastTradeResult: BrokerTradeResult? = null,
 )
 

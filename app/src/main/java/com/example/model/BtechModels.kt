@@ -46,7 +46,7 @@ enum class BubbleGlowStyle(
     LIME("lime", "Lime", "#84CC16"),
     PURPLE("purple", "Purple", "#9138EE"),
     BLUE("blue", "Blue", "#2563EB"),
-    DARK_STYLE("dark_style", "Dark Style", "#1E293B"),
+    DARK_STYLE("dark_style", "Deep Sky Blue", "#00BFFF"),
     ORANGE_RED("orange_red", "Orange Red", "#FF4500"),
     PINK_RED("pink_red", "Pink Red", "#FF1E6E");
 
@@ -64,6 +64,27 @@ enum class BubbleGlowStyle(
             entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: AUTO
     }
 }
+
+enum class RobotScheduleMode(val id: String, val label: String) {
+    MANUAL("manual", "Manual"),
+    AUTO("auto", "Auto");
+
+    companion object {
+        fun fromId(id: String?): RobotScheduleMode =
+            entries.firstOrNull { it.id.equals(id?.trim(), ignoreCase = true) } ?: MANUAL
+    }
+}
+
+data class RobotScheduleConfig(
+    val enabled: Boolean = false,
+    val mode: RobotScheduleMode = RobotScheduleMode.MANUAL,
+    val startHour: Int = 8,
+    val startMinute: Int = 0,
+    val stopHour: Int = 17,
+    val stopMinute: Int = 0,
+    val repeatDaily: Boolean = true,
+    val specificDateMillis: Long? = null,
+)
 
 data class MarketSymbol(
     val symbol: String,
@@ -420,6 +441,21 @@ data class ExecutionStepLog(
     val isSuccess: Boolean = false,
 )
 
+enum class NotificationCategory(val label: String) {
+    SIGNAL("Signal"),
+    EXECUTION("Execution"),
+    ANNOUNCEMENT("Notice"),
+}
+
+data class BtechAppNotification(
+    val id: String,
+    val title: String,
+    val body: String,
+    val category: NotificationCategory = NotificationCategory.SIGNAL,
+    val timestamp: String,
+    val read: Boolean = false,
+)
+
 object BtechRoutes {
     const val HOME = "home"
     const val ADD_ROBOT = "add"
@@ -431,6 +467,8 @@ object BtechRoutes {
     const val SAVED_ACCOUNT = "saved"
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
+    const val NOTIFICATION_SETTINGS = "notification_settings"
+    const val NOTIFICATIONS_INBOX = "notifications_inbox"
     const val LOGS = "logs"
 }
 

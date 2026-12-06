@@ -226,10 +226,10 @@ class FloatingOverlayMonitor : Service() {
             elevation = 16 * density
         }
 
-        // Full-bleed EA Hero Header matching HTML .float-panel-hero (~182dp, draggable)
+        // Full-bleed EA Hero Header (~182dp, draggable, original un-darkened image)
         val hero = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(182))
-            setBackgroundColor("#0B0E18".toColorInt())
+            setBackgroundColor(Color.WHITE)
         }
         val heroImg = ImageView(this).apply {
             setImageResource(R.drawable.astra_hero)
@@ -239,52 +239,32 @@ class FloatingOverlayMonitor : Service() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
             )
         }
-        val scrimLeft = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf("#B8000000".toColorInt(), "#1E000000".toColorInt()),
-            )
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
-        val scrimBottom = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf("#10000000".toColorInt(), "#B3000000".toColorInt()),
-            )
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            )
-        }
         hero.addView(heroImg)
-        hero.addView(scrimLeft)
-        hero.addView(scrimBottom)
 
-        // Top-left identity lines (botName + botOwner)
+        // Top-left identity lines (botName + botOwner) — plain text directly over original un-darkened image
         val titleStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START,
-            ).apply { setMargins(dp(15), dp(11), dp(48), 0) }
+            ).apply { setMargins(dp(12), dp(12), dp(48), 0) }
         }
         val titleTv = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(4f, 0f, 1.5f, 0xCC000000.toInt())
         }
         val ownerTv = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor("#F1F5F9".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(2), 0, 0)
+            setShadowLayer(3f, 0f, 1f, 0xCC000000.toInt())
         }
         titleStack.addView(titleTv)
         titleStack.addView(ownerTv)
@@ -292,18 +272,19 @@ class FloatingOverlayMonitor : Service() {
         tvTitle = titleTv
         tvOwner = ownerTv
 
-        // Bottom-left glowing server connection status
+        // Bottom-left server connection status line (no background box)
         val serverTv = TextView(this).apply {
-            setTextColor("#57E69D".toColorInt())
+            setTextColor("#68EDA6".toColorInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(3f, 0f, 1f, 0xD9000000.toInt())
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.START,
-            ).apply { setMargins(dp(15), 0, dp(15), dp(12)) }
+            ).apply { setMargins(dp(12), 0, dp(12), dp(10)) }
         }
         hero.addView(serverTv)
         tvServerLine = serverTv

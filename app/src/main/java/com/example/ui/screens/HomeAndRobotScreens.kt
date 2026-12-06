@@ -425,7 +425,7 @@ private fun RobotActionTile(
         contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            contentColor = Color.White,
         ),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

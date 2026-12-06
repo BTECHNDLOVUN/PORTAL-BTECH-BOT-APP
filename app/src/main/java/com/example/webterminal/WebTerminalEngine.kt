@@ -327,6 +327,10 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
     private var activeTradeSignal: SimulatedSignalRequest? = null
     private var tradeReauthAttempted: Boolean = false
     private var symbolGraceUsed: Boolean = false
+    @Volatile
+    private var tradeLoadRetryUsed: Boolean = false
+    @Volatile
+    private var authLoadRetryUsed: Boolean = false
 
     private var domFallbackRunnable: Runnable? = null
     private var authTimeoutRunnable: Runnable? = null
@@ -1166,7 +1170,41 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                     val failingUrl = request?.url?.toString() ?: (view?.url ?: _status.value.currentUrl)
                     val safeUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(failingUrl)
                     val isMain = request?.isForMainFrame == true
+                    if (desc.contains("ERR_ABORTED", ignoreCase = true)) {
+                        android.util.Log.d("BtechWebView", "Ignored ERR_ABORTED ($safeUrl)")
+                        return
+                    }
                     if (isMain) {
+                        val targetReloadUrl = lastRequestedTerminalUrl.ifBlank { failingUrl }
+                        val canRetryTrade = pendingTradeDoneCallback != null && !tradeLoadRetryUsed &&
+                            targetReloadUrl.isNotBlank() && !targetReloadUrl.equals("about:blank", ignoreCase = true)
+                        val canRetryAuth = pendingAuthCallback != null && !authLoadRetryUsed &&
+                            targetReloadUrl.isNotBlank() && !targetReloadUrl.equals("about:blank", ignoreCase = true)
+                        if (canRetryTrade || canRetryAuth) {
+                            if (canRetryTrade) tradeLoadRetryUsed = true
+                            if (canRetryAuth) authLoadRetryUsed = true
+                            OverlayStateBus.appendLog(
+                                "WebView transient load error ($desc at $safeUrl) — retrying automatically...",
+                                isError = false,
+                            )
+                            _status.value = _status.value.copy(
+                                isLoading = true,
+                                lastError = null,
+                            )
+                            val retryRunId = currentRunId
+                            mainHandler.postDelayed({
+                                if (retryRunId == currentRunId && (pendingTradeDoneCallback != null || pendingAuthCallback != null)) {
+                                    webView?.let { wv ->
+                                        runCatching {
+                                            wv.onResume()
+                                            wv.resumeTimers()
+                                            wv.loadUrl(targetReloadUrl)
+                                        }
+                                    }
+                                }
+                            }, 1200L)
+                            return
+                        }
                         OverlayStateBus.appendLog(
                             "WebView error (url=$safeUrl): $desc",
                             isError = true,
@@ -1610,6 +1648,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
             }
 
             pendingAuthCallback = onResult
+            authLoadRetryUsed = false
             val safeDisplayUrl = BrokerCatalog.sanitizeTerminalUrlForDisplay(terminalUrl)
             OverlayStateBus.updateSnapshot {
                 it.copy(statusDetail = "Verifying ${platform.label} login credentials...")
@@ -1792,6 +1831,59 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
         }
     }
 
+    fun keepSessionAwake(account: SavedAccount? = null) {
+        mainHandler.post {
+            val wv = obtainWebView()
+            runCatching {
+                wv.onResume()
+                wv.resumeTimers()
+            }
+            if (!isInspectMode) {
+                ensureAttachedToBackgroundHost()
+            }
+            ensureDesktopLayoutIfDetached(wv)
+
+            val curUrl = wv.url
+            if (curUrl.isNullOrBlank() || curUrl.equals("about:blank", ignoreCase = true)) {
+                val targetUrl = account?.terminalUrl?.trim().orEmpty()
+                if (targetUrl.isNotBlank() && pendingAuthCallback == null && pendingTradeDoneCallback == null) {
+                    lastRequestedTerminalUrl = targetUrl
+                    OverlayStateBus.appendLog("Keep-alive: Loading ${account?.broker ?: "Web"} Terminal session...")
+                    wv.loadUrl(targetUrl)
+                }
+                return@post
+            }
+
+            // Dispatch a non-intrusive JS keep-alive tick and refresh heartbeat/balance so WebSockets don't stall
+            runCatching {
+                wv.evaluateJavascript(
+                    "(function(){try{window.__btechKeepAliveTs=Date.now();if(document.visibilityState!=='visible'){try{Object.defineProperty(document,'hidden',{value:false,configurable:true});Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});}catch(_){}}window.dispatchEvent(new Event('focus'));}catch(_){}})();",
+                    null,
+                )
+            }
+            if (pendingAuthCallback == null && pendingTradeDoneCallback == null) {
+                probeHeartbeatNow(account?.platform?.label ?: "") { jsResponded, hb ->
+                    val targetUrl = account?.terminalUrl?.trim().orEmpty()
+                    if ((!jsResponded || !hb.javascriptRunning) && targetUrl.isNotBlank() && pendingTradeDoneCallback == null) {
+                        OverlayStateBus.appendLog("Keep-alive: Web Terminal became unresponsive — reloading session...")
+                        lastRequestedTerminalUrl = targetUrl
+                        wv.loadUrl(targetUrl)
+                    } else if (jsResponded && hb.terminalLoaded && !hb.authenticated && account != null && account.login.isNotBlank() && account.password.isNotBlank() && pendingAuthCallback == null && pendingTradeDoneCallback == null) {
+                        OverlayStateBus.appendLog("Keep-alive: Terminal session disconnected — re-authenticating in background...")
+                        authenticateInBackground(
+                            terminalUrl = targetUrl.ifBlank { curUrl },
+                            login = account.login,
+                            password = account.password,
+                            server = account.server,
+                            platform = account.platform,
+                            clearPreviousSession = false,
+                        ) { _, _ -> }
+                    }
+                }
+            }
+        }
+    }
+
     fun cancelActiveTradeRun(reason: String, markAsStopped: Boolean = false) {
         mainHandler.post {
             val cancelledRunId = currentRunId
@@ -1839,9 +1931,21 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
         }
     }
 
+    @Volatile
+    private var activeAutoAdjustMinLot: Boolean = false
+
+    @Volatile
+    private var activeAutoAdjustMinLotMaxCap: String = ""
+
+    @Volatile
+    private var activeMaxDeviationPoints: Int = 20
+
     fun executeSimulatedTrade(
         account: SavedAccount,
         signal: SimulatedSignalRequest,
+        autoAdjustMinLot: Boolean = false,
+        autoAdjustMinLotMaxCap: String = "",
+        maxDeviationPoints: Int = 20,
         onFinished: (Boolean, String) -> Unit,
     ) {
         mainHandler.post {
@@ -1855,6 +1959,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
 
             val runId = nextRunId()
             symbolGraceUsed = false
+            tradeLoadRetryUsed = false
             lastWatchdogFailureCategory = WatchdogFailureCategory.NONE
             val effectivePlatform = signal.platform ?: account.platform
             val wv = obtainWebView()
@@ -1868,6 +1973,9 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
             pendingTradeDoneCallback = onFinished
             activeTradeAccount = account
             activeTradeSignal = signal
+            activeAutoAdjustMinLot = autoAdjustMinLot
+            activeAutoAdjustMinLotMaxCap = autoAdjustMinLotMaxCap
+            activeMaxDeviationPoints = maxDeviationPoints
             tradeReauthAttempted = false
 
             if (terminalUrl.isBlank()) {
@@ -1924,6 +2032,9 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                         signalId = signal.signalId,
                         accountLogin = account.login,
                         kotlinRunId = runId,
+                        autoAdjustMinLot = autoAdjustMinLot,
+                        autoAdjustMinLotMaxCap = autoAdjustMinLotMaxCap,
+                        maxDeviationPoints = maxDeviationPoints,
                     )
                     wv.evaluateJavascript(js, null)
                 }
@@ -1967,9 +2078,14 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
             val activeTerminalLoaded = !curUrl.isNullOrBlank() && !curUrl.equals("about:blank", ignoreCase = true) &&
                 _status.value.lastError == null &&
                 (_status.value.isPageReady || _heartbeat.value.terminalLoaded || _heartbeat.value.authenticated)
-            if (activeTerminalLoaded && (sameHost || sameSessionOrigin || _heartbeat.value.authenticated)) {
-                runTrade()
+            val hbAgeMs = if (_heartbeat.value.lastHeartbeat > 0L) {
+                System.currentTimeMillis() - _heartbeat.value.lastHeartbeat
             } else {
+                Long.MAX_VALUE
+            }
+            val heartbeatFresh = hbAgeMs in 0L..12_000L && _heartbeat.value.javascriptRunning
+
+            val loadFreshTerminal = {
                 lastRequestedTerminalUrl = terminalUrl
                 OverlayStateBus.updateDynamicStep(
                     key = ExecutionStepId.OPENING_TERMINAL.name,
@@ -1984,6 +2100,25 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                 OverlayStateBus.appendLog("Loading Web Terminal before trade placement...")
                 pendingOnPageFinishedAction = runTrade
                 wv.loadUrl(terminalUrl)
+            }
+
+            if (activeTerminalLoaded && (sameHost || sameSessionOrigin || _heartbeat.value.authenticated)) {
+                if (heartbeatFresh) {
+                    runTrade()
+                } else {
+                    OverlayStateBus.appendLog("Waking Web Terminal session before trade placement...")
+                    probeHeartbeatNow(effectivePlatform.label) { jsResponded, hb ->
+                        if (pendingTradeDoneCallback == null || runId != currentRunId) return@probeHeartbeatNow
+                        if (jsResponded && hb.javascriptRunning && hb.terminalLoaded) {
+                            runTrade()
+                        } else {
+                            OverlayStateBus.appendLog("Terminal session was sleeping or frozen — reloading cleanly...")
+                            loadFreshTerminal()
+                        }
+                    }
+                }
+            } else {
+                loadFreshTerminal()
             }
         }
     }
@@ -2437,6 +2572,9 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                         signalId = signal.signalId,
                         accountLogin = account.login,
                         kotlinRunId = runId,
+                        autoAdjustMinLot = activeAutoAdjustMinLot,
+                        autoAdjustMinLotMaxCap = activeAutoAdjustMinLotMaxCap,
+                        maxDeviationPoints = activeMaxDeviationPoints,
                     )
                     webView?.let { wv ->
                         runCatching {

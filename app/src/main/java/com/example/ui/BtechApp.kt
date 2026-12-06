@@ -1,6 +1,8 @@
 package com.example.ui
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
@@ -11,24 +13,37 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +78,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.model.BtechRoutes
+import com.example.service.BtechNotificationHelper
 import com.example.service.OverlayStateBus
 import com.example.ui.components.BtechBottomNav
 import com.example.ui.components.BtechFloatingOverlay
@@ -74,6 +90,8 @@ import com.example.ui.screens.BrokerLoginScreen
 import com.example.ui.screens.ExecutionLogsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MetaBrokerListScreen
+import com.example.ui.screens.NotificationSettingsScreen
+import com.example.ui.screens.NotificationsInboxScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.RobotInfoScreen
 import com.example.ui.screens.SavedAccountScreen
@@ -102,6 +120,22 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
         viewModel.onOverlayPermissionReturned()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            viewModel.showToast("Allow Android notifications in system settings to see signal banners", isError = true)
+        }
+    }
+
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !BtechNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     var showSplash by remember { mutableStateOf(true) }
@@ -135,7 +169,8 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
     )
     val navHighlightRoute = when (currentRoute) {
         BtechRoutes.BROKER_LOGIN, BtechRoutes.SAVED_ACCOUNT -> BtechRoutes.META
-        BtechRoutes.SYMBOLS, BtechRoutes.SYMBOL_CONFIG, BtechRoutes.INFO, BtechRoutes.LOGS -> BtechRoutes.HOME
+        BtechRoutes.NOTIFICATION_SETTINGS -> BtechRoutes.SETTINGS
+        BtechRoutes.SYMBOLS, BtechRoutes.SYMBOL_CONFIG, BtechRoutes.INFO, BtechRoutes.LOGS, BtechRoutes.NOTIFICATIONS_INBOX -> BtechRoutes.HOME
         else -> currentRoute
     }
     val isHomeWithHero = currentRoute == BtechRoutes.HOME && state.hasRobot
@@ -182,7 +217,12 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                     if (!isHomeWithHero) {
                         BtechTopBar(
                             overHero = false,
-                            onNotificationClick = { viewModel.showToast("No new notifications") },
+                            onNotificationClick = {
+                                navController.navigate(BtechRoutes.NOTIFICATIONS_INBOX) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            unreadNotificationsCount = state.unreadNotificationsCount,
                         )
                     }
 
@@ -325,14 +365,49 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                                     onSaveCustomColors = viewModel::saveCustomColors,
                                     onSelectNavStyle = viewModel::setNavStyle,
                                     onSelectBubbleGlowStyle = viewModel::setBubbleGlowStyle,
+                                    onToggleAutoAdjustMinLot = viewModel::setAutoAdjustMinLot,
+                                    onSetAutoAdjustMinLotMaxCap = viewModel::setAutoAdjustMinLotMaxCap,
+                                    onSetMaxDeviationPoints = viewModel::setMaxDeviationPoints,
+                                    onSetBubbleTapOpensApp = viewModel::setBubbleTapOpensApp,
+                                    onSaveRobotSchedule = viewModel::saveRobotSchedule,
                                 )
                             }
 
                             composable(BtechRoutes.SETTINGS) {
                                 SettingsScreen(
+                                    onOpenNotifications = { navController.navigate(BtechRoutes.NOTIFICATION_SETTINGS) },
                                     onOpenLogs = { navController.navigate(BtechRoutes.LOGS) },
                                     onOpenWebTerminal = { viewModel.openWebInspector() },
                                     onShowMessage = { msg -> viewModel.showToast(msg) },
+                                )
+                            }
+
+                            composable(BtechRoutes.NOTIFICATION_SETTINGS) {
+                                NotificationSettingsScreen(
+                                    state = state,
+                                    onToggleAllowTradingNotifications = { enabled ->
+                                        if (enabled) requestNotificationPermissionIfNeeded()
+                                        viewModel.setAllowTradingNotifications(enabled)
+                                    },
+                                    onToggleActiveRobotAlerts = { enabled ->
+                                        if (enabled) requestNotificationPermissionIfNeeded()
+                                        viewModel.setActiveRobotAlertsEnabled(enabled)
+                                    },
+                                    onRegenerateApiKey = viewModel::regeneratePortalApiKey,
+                                    onShowMessage = { msg -> viewModel.showToast(msg) },
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+
+                            composable(BtechRoutes.NOTIFICATIONS_INBOX) {
+                                NotificationsInboxScreen(
+                                    state = state,
+                                    onMarkAllRead = viewModel::markAllNotificationsRead,
+                                    onClearAll = viewModel::clearNotifications,
+                                    onOpenNotificationSettings = {
+                                        navController.navigate(BtechRoutes.NOTIFICATION_SETTINGS)
+                                    },
+                                    onBack = { navController.popBackStack() },
                                 )
                             }
 
@@ -354,7 +429,12 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                 if (isHomeWithHero) {
                     BtechTopBar(
                         overHero = true,
-                        onNotificationClick = { viewModel.showToast("No new notifications") },
+                        onNotificationClick = {
+                            navController.navigate(BtechRoutes.NOTIFICATIONS_INBOX) {
+                                launchSingleTop = true
+                            }
+                        },
+                        unreadNotificationsCount = state.unreadNotificationsCount,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
@@ -404,9 +484,8 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                             painter = painterResource(id = R.drawable.btech_logo),
                             contentDescription = stringResource(id = R.string.app_name),
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(118.dp),
+                            modifier = Modifier.size(136.dp),
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = buildAnnotatedString {
                                 withStyle(SpanStyle(color = Color(0xFF0E1B3A))) {
@@ -423,7 +502,74 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                             softWrap = false,
                             overflow = TextOverflow.Visible,
                             textAlign = TextAlign.Center,
+                            modifier = Modifier.offset(y = (-10).dp),
                         )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !showSplash && !state.isDeviceOnline,
+                enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 220)),
+                modifier = Modifier.zIndex(90f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .testTag("offline_screen_overlay"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.btech_logo),
+                            contentDescription = stringResource(id = R.string.app_name),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(112.dp),
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CloudOff,
+                                contentDescription = stringResource(id = R.string.offline_screen_title),
+                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(id = R.string.offline_screen_title),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(22.dp))
+                        TextButton(
+                            onClick = viewModel::recheckNetworkConnectivity,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("offline_retry_button"),
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.offline_retry_button),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -467,7 +613,12 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                 SimulateTradeDialog(
                     state = state,
                     onDismiss = viewModel::closeSimulateDialog,
-                    onConfirmSimulate = viewModel::executeSimulatedTrade,
+                    onConfirmSimulate = { request ->
+                        if (state.allowTradingNotifications && state.activeRobotAlertsEnabled) {
+                            requestNotificationPermissionIfNeeded()
+                        }
+                        viewModel.executeSimulatedTrade(request)
+                    },
                 )
             }
 

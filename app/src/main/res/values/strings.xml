@@ -35,4 +35,11 @@
     <string name="overlay_balance_updated">%1$s · %2$s</string>
     <string name="balance_monitor_console_idle">&gt;&gt; LIVE: BALANCE MONITOR\n&gt;&gt; SERVER: %1$s\n&gt;&gt; %2$s</string>
     <string name="overlay_log_entry">[%1$s] %2$s</string>
+    <string name="offline_screen_title">You\'re offline</string>
+    <string name="offline_retry_button">Retry</string>
+    <string name="notif_channel_trading_alerts_name">Trading Alerts</string>
+    <string name="notif_channel_trading_alerts_desc">Instant trading signal alerts from BTECH FINANCE</string>
+    <string name="notif_channel_robot_exec_name">BTECH FINANCE Trading Notifications</string>
+    <string name="notif_channel_robot_exec_desc">Robot execution updates and live trade confirmations</string>
+    <string name="notif_trade_info_title">Trade Information</string>
 </resources>
