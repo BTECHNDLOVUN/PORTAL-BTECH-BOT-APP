@@ -94,9 +94,9 @@ fun BtechFinanceTheme(
     }
 
     val dynamicNavStrip = if (darkTheme) {
-        lerp(BtechDarkSurface, accentColor, 0.22f)
+        lerp(BtechDarkSurface, accentColor, 0.28f)
     } else {
-        lerp(BtechLightSurface, accentColor, 0.12f)
+        lerp(BtechLightSurface, accentColor, 0.22f)
     }
 
     val extraColors = if (darkTheme) {

@@ -287,14 +287,13 @@ fun HomeScreen(
 
             // Allowed Symbols Shortcut Card
             Surface(
+                onClick = onSymbolsClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onSymbolsClick)
                     .testTag("allowed_symbols_card"),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (extra.isDark) 1.dp else 2.dp,
+                shadowElevation = if (extra.isDark) 3.dp else 6.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -355,14 +354,13 @@ fun HomeScreen(
 
             // Live Status & Execution Log Card
             Surface(
+                onClick = onLogsClick,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onLogsClick)
                     .testTag("execution_logs_card"),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = if (extra.isDark) 1.dp else 2.dp,
+                shadowElevation = if (extra.isDark) 3.dp else 6.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -421,7 +419,8 @@ private fun RobotActionTile(
     Button(
         onClick = onClick,
         modifier = modifier.height(56.dp),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp),
         contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,

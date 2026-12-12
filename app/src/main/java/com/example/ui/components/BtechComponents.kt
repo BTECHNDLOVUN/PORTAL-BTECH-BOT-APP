@@ -144,20 +144,23 @@ fun BtechTopBar(
         }
 
         Box {
-            IconButton(
+            Surface(
                 onClick = onNotificationClick,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (overHero) Color.Black.copy(alpha = 0.34f) else MaterialTheme.colorScheme.surface)
+                    .size(48.dp)
                     .testTag("notifications_button"),
+                shape = CircleShape,
+                color = if (overHero) Color.Black.copy(alpha = 0.34f) else MaterialTheme.colorScheme.surface,
+                shadowElevation = if (overHero) 0.dp else if (extra.isDark) 3.dp else 5.dp,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.NotificationsNone,
-                    contentDescription = "Notifications",
-                    tint = if (overHero) Color.White else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.NotificationsNone,
+                        contentDescription = "Notifications",
+                        tint = if (overHero) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
             if (unreadNotificationsCount > 0) {
                 Box(
@@ -221,7 +224,7 @@ fun BtechBottomNav(
                 .height(84.dp),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 14.dp,
+            shadowElevation = if (extra.isDark) 10.dp else 16.dp,
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val itemWidth = maxWidth / items.size
@@ -335,7 +338,7 @@ fun BtechCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (extra.isDark) 2.dp else 3.dp,
+        shadowElevation = if (extra.isDark) 3.dp else 6.dp,
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
     }
@@ -455,15 +458,22 @@ fun BtechToastBanner(
         modifier = modifier,
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isError) Color(0xFF4A1720) else Color(0xFF14382F),
-            border = BorderStroke(1.dp, if (isError) Color(0xFFDC3545) else extra.green),
-            shadowElevation = 8.dp,
+            shape = RoundedCornerShape(14.dp),
+            color = if (isError) {
+                extra.redContainer.copy(alpha = 0.94f)
+            } else {
+                extra.greenContainer.copy(alpha = 0.94f)
+            },
+            border = BorderStroke(
+                width = 0.75.dp,
+                color = (if (isError) extra.red else extra.green).copy(alpha = 0.28f),
+            ),
+            shadowElevation = 10.dp,
             modifier = Modifier.padding(horizontal = 16.dp),
         ) {
             Text(
                 text = message ?: "",
-                color = if (isError) Color(0xFFFFE2E5) else Color(0xFFA8FFDF),
+                color = if (isError) extra.red else extra.green,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -534,26 +544,26 @@ fun TradeExecutionTrackerCard(
     val headerRightText = if (isIdle) "" else snapshot.executionHeaderStatus
     val footerDetailText = snapshot.statusDetail
 
-    val cardModifier = if (blueTerminalStyle) {
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Brush.linearGradient(listOf(BtechTerminalBlue, BtechTerminalBlueDeep)))
-            .border(1.dp, BtechTerminalBlueBorder, RoundedCornerShape(8.dp))
-            .testTag("trade_execution_tracker")
-    } else {
-        modifier
-            .fillMaxWidth()
-            .testTag("trade_execution_tracker")
-    }
-
     Surface(
-        modifier = cardModifier,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("trade_execution_tracker"),
         shape = RoundedCornerShape(if (blueTerminalStyle) 10.dp else 16.dp),
-        color = if (blueTerminalStyle) Color.Transparent else cardBg,
-        shadowElevation = if (blueTerminalStyle || extra.isDark) 0.dp else 2.dp,
+        color = if (blueTerminalStyle) BtechTerminalBlueDeep else cardBg,
+        border = if (blueTerminalStyle) BorderStroke(1.dp, BtechTerminalBlueBorder) else null,
+        shadowElevation = if (blueTerminalStyle) 4.dp else if (extra.isDark) 3.dp else 5.dp,
     ) {
-        Column(modifier = Modifier.padding(if (blueTerminalStyle) 10.dp else 12.dp)) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (blueTerminalStyle) {
+                        Modifier.background(Brush.linearGradient(listOf(BtechTerminalBlue, BtechTerminalBlueDeep)))
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(if (blueTerminalStyle) 10.dp else 12.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

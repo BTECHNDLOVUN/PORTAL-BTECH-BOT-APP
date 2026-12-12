@@ -99,6 +99,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -144,6 +147,8 @@ import com.example.service.BtechNotificationHelper
 import com.example.model.RobotScheduleMode
 import com.example.model.SimulatedSignalRequest
 import com.example.model.TradeDirection
+import android.os.Build
+import com.example.service.BtechOverlayService
 import com.example.service.OverlayStateBus
 import com.example.service.RobotScheduleManager
 import java.util.Calendar
@@ -176,9 +181,12 @@ fun ProfileScreen(
     onSelectBubbleGlowStyle: (BubbleGlowStyle) -> Unit = {},
     onToggleAutoAdjustMinLot: (Boolean) -> Unit = {},
     onSetAutoAdjustMinLotMaxCap: (String) -> Unit = {},
+    onAutoApplyMinLotMaxCap: (String) -> Unit = {},
     onSetMaxDeviationPoints: (Int) -> Unit = {},
+    onAutoApplyMaxDeviationPoints: (Int) -> Unit = {},
     onSetBubbleTapOpensApp: (Boolean) -> Unit = {},
     onSaveRobotSchedule: (RobotScheduleConfig) -> Unit = {},
+    onRequestOverlayPermission: () -> Unit = {},
 ) {
     val extra = LocalBtechColors.current
     val context = LocalContext.current
@@ -228,7 +236,8 @@ fun ProfileScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            color = extra.surface2,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = if (extra.isDark) 3.dp else 5.dp,
         ) {
             Row(
                 modifier = Modifier
@@ -243,14 +252,14 @@ fun ProfileScreen(
                 tabs.forEach { (tabIdx, label, tag) ->
                     val active = selectedTab == tabIdx
                     Surface(
+                        onClick = { selectedTab = tabIdx },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable { selectedTab = tabIdx }
                             .testTag(tag),
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        shadowElevation = if (active) 2.dp else 0.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -419,16 +428,16 @@ fun ProfileScreen(
                             else -> SolidColor(Color(style.hex.toColorInt()))
                         }
                         Surface(
+                            onClick = { onSelectBubbleGlowStyle(style) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSelectBubbleGlowStyle(style) }
                                 .testTag("bubble_glow_${style.id}"),
                             shape = RoundedCornerShape(10.dp),
                             color = if (active) extra.accentSoft else extra.surface2,
+                            shadowElevation = if (extra.isDark) 2.dp else 3.dp,
                             border = BorderStroke(
-                                width = if (active) 1.5.dp else 1.dp,
+                                width = if (active) 1.5.dp else 0.75.dp,
                                 color = if (active) MaterialTheme.colorScheme.primary else extra.line,
                             ),
                         ) {
@@ -481,15 +490,15 @@ fun ProfileScreen(
         NavStyle.entries.forEach { style ->
             val selected = state.navStyle == style
             Surface(
+                onClick = { onSelectNavStyle(style) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 5.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelectNavStyle(style) }
                     .testTag("nav_style_${style.id}"),
-                shape = RoundedCornerShape(10.dp),
-                color = if (selected) extra.accentSoft else extra.surface2,
-                border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else extra.line),
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) extra.accentSoft else MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -583,8 +592,27 @@ fun ProfileScreen(
             }
 
             if (state.autoAdjustMinLot) {
-                var capInput by remember(state.autoAdjustMinLotMaxCap) {
+                var capInput by rememberSaveable {
                     mutableStateOf(state.autoAdjustMinLotMaxCap)
+                }
+                LaunchedEffect(state.autoAdjustMinLotMaxCap) {
+                    val inputNum = capInput.trim().toDoubleOrNull()
+                    val stateNum = state.autoAdjustMinLotMaxCap.trim().toDoubleOrNull()
+                    if (!capInput.endsWith(".") && (capInput.isBlank() != state.autoAdjustMinLotMaxCap.isBlank() || inputNum != stateNum)) {
+                        capInput = state.autoAdjustMinLotMaxCap
+                    }
+                }
+                LaunchedEffect(capInput, state.autoAdjustMinLot) {
+                    if (!state.autoAdjustMinLot) return@LaunchedEffect
+                    val trimmed = capInput.trim()
+                    if (trimmed.endsWith(".")) return@LaunchedEffect
+                    val parsed = trimmed.toDoubleOrNull()
+                    val valid = trimmed.isEmpty() || (parsed != null && parsed > 0.0)
+                    if (!valid) return@LaunchedEffect
+                    val normalized = if (trimmed.isEmpty()) "" else trimmed
+                    if (normalized == state.autoAdjustMinLotMaxCap) return@LaunchedEffect
+                    kotlinx.coroutines.delay(400L)
+                    onAutoApplyMinLotMaxCap(normalized)
                 }
                 val capPresets = listOf("" to "UNLIMITED", "0.05" to "0.05", "0.10" to "0.10", "0.20" to "0.20", "0.50" to "0.50")
 
@@ -621,7 +649,10 @@ fun ProfileScreen(
                             (value.isNotEmpty() && state.autoAdjustMinLotMaxCap.toDoubleOrNull() != null &&
                                 state.autoAdjustMinLotMaxCap.toDoubleOrNull() == value.toDoubleOrNull())
                         Button(
-                            onClick = { onSetAutoAdjustMinLotMaxCap(value) },
+                            onClick = {
+                                capInput = value
+                                onSetAutoAdjustMinLotMaxCap(value)
+                            },
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("min_lot_cap_${if (value.isEmpty()) "unlimited" else value}"),
@@ -694,8 +725,20 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         BtechCard {
-            var deviationInput by remember(state.maxDeviationPoints) {
+            var deviationInput by rememberSaveable {
                 mutableStateOf(state.maxDeviationPoints.toString())
+            }
+            LaunchedEffect(state.maxDeviationPoints) {
+                if (deviationInput.toIntOrNull() != state.maxDeviationPoints) {
+                    deviationInput = state.maxDeviationPoints.toString()
+                }
+            }
+            LaunchedEffect(deviationInput) {
+                val parsed = deviationInput.toIntOrNull() ?: return@LaunchedEffect
+                val clamped = parsed.coerceIn(0, 500)
+                if (clamped == state.maxDeviationPoints) return@LaunchedEffect
+                kotlinx.coroutines.delay(400L)
+                onAutoApplyMaxDeviationPoints(clamped)
             }
             val deviationPresets = listOf(0 to "OFF", 10 to "10", 20 to "20", 35 to "35", 50 to "50")
 
@@ -723,7 +766,10 @@ fun ProfileScreen(
                 deviationPresets.forEach { (pts, label) ->
                     val active = state.maxDeviationPoints == pts
                     Button(
-                        onClick = { onSetMaxDeviationPoints(pts) },
+                        onClick = {
+                            deviationInput = pts.toString()
+                            onSetMaxDeviationPoints(pts)
+                        },
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("deviation_preset_$pts"),
@@ -972,24 +1018,24 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, h, m ->
+                                    onSaveRobotSchedule(sched.copy(startHour = h, startMinute = m, enabled = true))
+                                },
+                                sched.startHour,
+                                sched.startMinute,
+                                true,
+                            ).show()
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        onSaveRobotSchedule(sched.copy(startHour = h, startMinute = m, enabled = true))
-                                    },
-                                    sched.startHour,
-                                    sched.startMinute,
-                                    true,
-                                ).show()
-                            }
                             .testTag("schedule_start_time_button"),
                         shape = RoundedCornerShape(12.dp),
-                        color = extra.surface2,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = if (extra.isDark) 2.dp else 4.dp,
                     ) {
                         Row(
                             modifier = Modifier
@@ -1016,24 +1062,24 @@ fun ProfileScreen(
                     }
 
                     Surface(
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, h, m ->
+                                    onSaveRobotSchedule(sched.copy(stopHour = h, stopMinute = m, enabled = true))
+                                },
+                                sched.stopHour,
+                                sched.stopMinute,
+                                true,
+                            ).show()
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        onSaveRobotSchedule(sched.copy(stopHour = h, stopMinute = m, enabled = true))
-                                    },
-                                    sched.stopHour,
-                                    sched.stopMinute,
-                                    true,
-                                ).show()
-                            }
                             .testTag("schedule_stop_time_button"),
                         shape = RoundedCornerShape(12.dp),
-                        color = extra.surface2,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = if (extra.isDark) 2.dp else 4.dp,
                     ) {
                         Row(
                             modifier = Modifier
@@ -1147,6 +1193,80 @@ fun ProfileScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("schedule_summary_text"),
                 )
+
+                var exactAlarmGranted by remember { mutableStateOf(RobotScheduleManager.canScheduleExactAlarms(context)) }
+                var overlayGranted by remember { mutableStateOf(BtechOverlayService.canDrawOverlays(context)) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, context) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            exactAlarmGranted = RobotScheduleManager.canScheduleExactAlarms(context)
+                            overlayGranted = BtechOverlayService.canDrawOverlays(context)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                if (!exactAlarmGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = extra.redContainer.copy(alpha = 0.72f),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Exact Alarms & Reminders permission is required so the schedule wakes the phone when offline, closed, or locked.",
+                                fontSize = 11.sp,
+                                color = extra.red,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { RobotScheduleManager.openExactAlarmSettings(context) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .testTag("schedule_allow_exact_alarms_button"),
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text("ALLOW EXACT ALARMS", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (!overlayGranted) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = extra.redContainer.copy(alpha = 0.72f),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Display Over Other Apps permission is needed for the floating robot bubble to launch automatically on schedule.",
+                                fontSize = 11.sp,
+                                color = extra.red,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onRequestOverlayPermission,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .testTag("schedule_allow_overlay_button"),
+                                shape = RoundedCornerShape(8.dp),
+                            ) {
+                                Text("ALLOW OVERLAY PERMISSION", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
         }
@@ -1979,13 +2099,13 @@ fun NotificationSettingsScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             Surface(
+                onClick = { BtechNotificationHelper.openAppNotificationSettings(context) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { BtechNotificationHelper.openAppNotificationSettings(context) }
                     .testTag("android_notification_settings_card"),
                 shape = RoundedCornerShape(14.dp),
-                color = extra.surface2,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -2032,11 +2152,10 @@ fun NotificationSettingsScreen(
 
             val apiKeyDisplay = state.portalApiKey.ifBlank { "Generating API key..." }
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp)),
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                color = extra.surface2,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -2112,18 +2231,18 @@ fun NotificationSettingsScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             Surface(
+                onClick = {
+                    BtechNotificationHelper.openChannelNotificationSettings(
+                        context = context,
+                        channelId = BtechNotificationHelper.CHANNEL_TRADING_ALERTS,
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        BtechNotificationHelper.openChannelNotificationSettings(
-                            context = context,
-                            channelId = BtechNotificationHelper.CHANNEL_TRADING_ALERTS,
-                        )
-                    }
                     .testTag("trading_alerts_channel_row"),
                 shape = RoundedCornerShape(14.dp),
-                color = extra.surface2,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -2150,18 +2269,18 @@ fun NotificationSettingsScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Surface(
+                onClick = {
+                    BtechNotificationHelper.openChannelNotificationSettings(
+                        context = context,
+                        channelId = BtechNotificationHelper.CHANNEL_ROBOT_EXECUTION,
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        BtechNotificationHelper.openChannelNotificationSettings(
-                            context = context,
-                            channelId = BtechNotificationHelper.CHANNEL_ROBOT_EXECUTION,
-                        )
-                    }
                     .testTag("robot_execution_channel_row"),
                 shape = RoundedCornerShape(14.dp),
-                color = extra.surface2,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -2394,14 +2513,19 @@ fun ExecutionLogsScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Brush.linearGradient(listOf(BtechTerminalBlue, BtechTerminalBlueDeep)))
-                .border(1.dp, BtechTerminalBlueBorder, RoundedCornerShape(12.dp))
-                .padding(14.dp),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = BtechTerminalBlue,
+            shadowElevation = if (extra.isDark) 4.dp else 6.dp,
+            border = BorderStroke(1.dp, BtechTerminalBlueBorder),
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.linearGradient(listOf(BtechTerminalBlue, BtechTerminalBlueDeep)))
+                    .padding(14.dp),
+            ) {
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2445,6 +2569,7 @@ fun ExecutionLogsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

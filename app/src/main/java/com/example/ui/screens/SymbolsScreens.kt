@@ -95,7 +95,8 @@ fun SymbolsScreen(
         // Tab Bar: ALL SYMBOLS | ALLOWED SYMBOLS (count)
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = extra.surface2,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = if (extra.isDark) 3.dp else 5.dp,
         ) {
             Row(
                 modifier = Modifier
@@ -187,7 +188,7 @@ fun SymbolsScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = if (extra.isDark) 1.dp else 2.dp,
+                    shadowElevation = if (extra.isDark) 3.dp else 5.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -286,15 +287,14 @@ private fun SymbolMarketRow(
 ) {
     val extra = LocalBtechColors.current
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
             .testTag("symbol_row_$symbol"),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (extra.isDark) 1.dp else 2.dp,
+        shadowElevation = if (extra.isDark) 3.dp else 5.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),

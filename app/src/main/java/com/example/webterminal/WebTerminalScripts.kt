@@ -3986,14 +3986,20 @@ object WebTerminalScripts {
                   return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + detailMatch[1] + ' ' + detailMatch[2].toLowerCase() + ' ' + detailMatch[3] + ' ' + activeSymbolName + ' at ' + cleanPx;
                 }
                 const cleanStatus = cleanPricesInText(statusText || '');
-                if (newTicket) {
-                  const pxMatch = cleanStatus.match(/\bat\s+(\d[\d.,]*(?:\s\d{3}[\d.,]*)*)/i) ||
-                    combinedText.match(new RegExp(newTicket + '[^\\n]{0,80}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i'));
-                  const pxSuffix = (pxMatch && pxMatch[1]) ? (' at ' + cleanPriceString(pxMatch[1])) : '';
-                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + newTicket + ' ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + pxSuffix;
+                const ticketToken = newTicket || '';
+                const pxMatch = cleanStatus.match(/\bat\s+(\d[\d.,]*(?:\s\d{3}[\d.,]*)*)/i) ||
+                  (ticketToken
+                    ? combinedText.match(new RegExp(ticketToken + '[^\\n]{0,80}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i'))
+                    : combinedText.match(new RegExp(activeSymbolName.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\${'$'}&') + '[^\\n]{0,40}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i')));
+                const pxSuffix = (pxMatch && pxMatch[1]) ? (' at ' + cleanPriceString(pxMatch[1])) : '';
+                if (ticketToken) {
+                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + ticketToken + ' ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + pxSuffix;
                 }
-                if (cleanStatus) {
-                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + cleanStatus.slice(0, 120);
+                if (pxSuffix) {
+                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + pxSuffix;
+                }
+                if (cleanStatus && !/\bconfirmed\b/i.test(cleanStatus)) {
+                  return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + ' (' + cleanStatus.slice(0, 80) + ')';
                 }
                 return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName;
               }
@@ -4118,42 +4124,189 @@ object WebTerminalScripts {
                 if (commentInput && !isVisible(commentInput)) commentInput = null;
                 if (!commentInput) commentInput = findOrderFieldInput(inputs, ['comment', 'note'], ['volume', 'stop loss', 'take profit']);
 
-                function checkLotWithinSafetyCap(targetNum) {
-                  if (AUTO_ADJUST_MIN_LOT_CAP > 0 && !isNaN(targetNum) && targetNum > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
-                    lotCapViolationError = 'Broker minimum lot (' + targetNum + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
-                    return false;
+              function parseVolumeNumeric(raw) {
+                const cleaned = String(raw || '').replace(/\u00A0/g, '').replace(/,/g, '.').trim();
+                const n = parseFloat(cleaned);
+                return Number.isFinite(n) ? n : NaN;
+              }
+
+              function formatLotLike(num, templateStr) {
+                if (!Number.isFinite(num) || num <= 0) return String(templateStr || '0.01');
+                const fixed = Number(num.toFixed(4));
+                return String(fixed);
+              }
+
+              function checkLotWithinSafetyCap(targetNum) {
+                if (AUTO_ADJUST_MIN_LOT_CAP > 0 && Number.isFinite(targetNum) && targetNum > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
+                  lotCapViolationError = 'Broker minimum lot (' + targetNum + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
+                  return false;
+                }
+                return true;
+              }
+
+              function parseBrokerMinLotFromOrderForm(volInput, scope) {
+                if (!volInput) return NaN;
+                const attrMin = parseVolumeNumeric(
+                  volInput.getAttribute('min') ||
+                  volInput.getAttribute('aria-valuemin') ||
+                  volInput.getAttribute('data-min') ||
+                  volInput.getAttribute('data-min-volume') ||
+                  ''
+                );
+                if (Number.isFinite(attrMin) && attrMin > 0 && attrMin < 1000) return attrMin;
+
+                const containers = [];
+                if (volInput.closest) {
+                  const box = volInput.closest('.trade-input, label, tr, [class*="volume" i], [class*="lot" i]');
+                  if (box) containers.push(box);
+                }
+                if (scope) containers.push(scope);
+
+                const patterns = [
+                  /\bmin(?:imum)?\s*(?:vol(?:ume)?|lot|size)?\s*[:=is>=\s]*(\d+(?:[.,]\d+)?)/i,
+                  /\bat\s+least\s+(\d+(?:[.,]\d+)?)/i,
+                  /\b(\d+(?:[.,]\d+)?)\s*(?:\.\.|to|-|–)\s*\d+(?:[.,]\d+)?\s*(?:lots?)?\b/i
+                ];
+                for (let c = 0; c < containers.length; c++) {
+                  const txt = (containers[c].innerText || containers[c].textContent || '').replace(/\s+/g, ' ').trim();
+                  if (!txt || txt.length > 500) continue;
+                  for (let p = 0; p < patterns.length; p++) {
+                    const m = txt.match(patterns[p]);
+                    if (m && m[1]) {
+                      const val = parseVolumeNumeric(m[1]);
+                      if (Number.isFinite(val) && val > 0 && val < 1000) return val;
+                    }
                   }
+                }
+                return NaN;
+              }
+
+              function findVolumeIncrementButton(volInput) {
+                if (!volInput) return null;
+                const next = volInput.nextElementSibling;
+                if (next && (next.tagName === 'BUTTON' || (next.getAttribute && next.getAttribute('role') === 'button')) && !next.disabled) {
+                  return next;
+                }
+                const box = volInput.closest && volInput.closest('.trade-input, [class*="stepper" i], [class*="volume" i], [class*="input" i]') || volInput.parentElement;
+                if (!box || !box.querySelectorAll) return null;
+                const btns = Array.from(box.querySelectorAll('button, [role="button"]')).filter(isRenderedVisible);
+                return btns.find(b => {
+                  const txt = ((b.innerText || b.textContent || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '')).trim().toLowerCase();
+                  return txt === '+' || txt.includes('increase') || txt.includes('plus') || txt.includes('up') || txt.includes('increment');
+                }) || (btns.length >= 2 ? btns[btns.length - 1] : null);
+              }
+
+              async function maybeAutoAdjustMinLot(volInput, applyValueFn, scope) {
+                if (!AUTO_ADJUST_MIN_LOT || !volInput || lotCapViolationError) return false;
+                const curNum = parseVolumeNumeric(activeLot);
+                const explicitMin = parseBrokerMinLotFromOrderForm(volInput, scope);
+                if (Number.isFinite(curNum) && Number.isFinite(explicitMin) && explicitMin > 0 && curNum < explicitMin - 0.00001) {
+                  if (!checkLotWithinSafetyCap(explicitMin)) return false;
+                  const nextStr = formatLotLike(explicitMin, activeLot);
+                  if (nextStr !== activeLot) {
+                    log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
+                    activeLot = nextStr;
+                  }
+                  applyValueFn(volInput, activeLot);
+                }
+
+                await wait(90);
+                if (isCancelled()) return false;
+
+                const actualStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
+                const actualNum = parseVolumeNumeric(actualStr);
+                const updatedExpected = parseVolumeNumeric(activeLot);
+                if (Number.isFinite(actualNum) && Number.isFinite(updatedExpected) && actualNum > updatedExpected + 0.00001 && actualStr) {
+                  if (!checkLotWithinSafetyCap(actualNum)) return false;
+                  log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + actualStr + ' for ' + activeSymbolName, false, false);
+                  activeLot = actualStr;
+                  return true;
+                }
+                return false;
+              }
+
+              async function tryStepUpVolumeForInvalidMin(volInput, finalBtn, scope) {
+                if (!AUTO_ADJUST_MIN_LOT || !volInput || isCancelled()) return false;
+                const errHint = (findInvalidFieldMessage() || '') + ' ' + (findOrderFormErrorBanner(volInput) || '');
+                const errMin = parseBrokerMinLotFromOrderForm(volInput, scope) || (() => {
+                  const m = errHint.match(/(\d+(?:[.,]\d+)?)/);
+                  return m ? parseVolumeNumeric(m[1]) : NaN;
+                })();
+                const curNum = parseVolumeNumeric(activeLot);
+                const applyFn = PLATFORM === 'MT5' ? dispatchMt5TradeValue : setNativeValue;
+
+                if (Number.isFinite(errMin) && Number.isFinite(curNum) && errMin > curNum + 0.00001 && errMin < 1000) {
+                  if (!checkLotWithinSafetyCap(errMin)) return false;
+                  const nextStr = formatLotLike(errMin, activeLot);
+                  log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
+                  activeLot = nextStr;
+                  applyFn(volInput, activeLot);
+                  await wait(110);
                   return true;
                 }
 
-                function maybeClampMinLotForInput(volInput, applyValueFn) {
-                  if (!AUTO_ADJUST_MIN_LOT || !volInput) return;
-                  const curNum = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
-                  const minAttr = parseFloat(String(volInput.getAttribute('min') || volInput.getAttribute('aria-valuemin') || ''));
-                  if (!isNaN(curNum) && !isNaN(minAttr) && minAttr > 0 && curNum < minAttr - 0.00001) {
-                    if (!checkLotWithinSafetyCap(minAttr)) return;
-                    const nextStr = String(minAttr);
-                    if (nextStr !== activeLot) {
-                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
-                      activeLot = nextStr;
-                    }
+                const volInvalid = volInput.getAttribute('aria-invalid') === 'true' ||
+                  (volInput.matches && (() => { try { return volInput.matches(':invalid'); } catch (_) { return false; } })()) ||
+                  /volume|lot|min/i.test(errHint) ||
+                  isButtonBusyOrDisabled(finalBtn);
+                if (!volInvalid) return false;
+
+                const incBtn = findVolumeIncrementButton(volInput);
+                if (!incBtn) return false;
+                const origLot = activeLot;
+                for (let step = 0; step < 10; step++) {
+                  if (isCancelled()) return false;
+                  const beforeVal = parseVolumeNumeric(volInput.value);
+                  singleClick(incBtn);
+                  await wait(95);
+                  const steppedStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
+                  const steppedNum = parseVolumeNumeric(steppedStr);
+                  if (!Number.isFinite(steppedNum) || (Number.isFinite(beforeVal) && steppedNum <= beforeVal + 0.000001)) {
+                    break;
                   }
-                  applyValueFn(volInput, activeLot);
-                  if (PLATFORM === 'MT5' && verifyMT5MinimumVolume(volInput) === 'filled') {
-                    const actualStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
-                    const actualNum = parseFloat(actualStr);
-                    const updatedExpected = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
-                    if (!isNaN(actualNum) && !isNaN(updatedExpected) && actualNum > updatedExpected + 0.00001 && actualStr) {
-                      if (!checkLotWithinSafetyCap(actualNum)) return;
-                      log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + actualStr + ' for ' + activeSymbolName, false, false);
-                      activeLot = actualStr;
-                    }
+                  if (!checkLotWithinSafetyCap(steppedNum)) {
+                    applyFn(volInput, origLot);
+                    return false;
+                  }
+                  activeLot = steppedStr;
+                  const nowInvalid = volInput.getAttribute('aria-invalid') === 'true' || /volume|lot|min/i.test(findOrderFormErrorBanner(volInput) || '');
+                  if (!nowInvalid && !isButtonBusyOrDisabled(finalBtn)) {
+                    log('Auto-adjusted lot from ' + origLot + ' to broker minimum ' + activeLot + ' for ' + activeSymbolName, false, false);
+                    return true;
                   }
                 }
+                return activeLot !== origLot;
+              }
 
+              // RoboTrader Part 2 E MT4 field-setting path (#volume, #sl click->'0'->change->value, #tp, #comment)
+              async function mt4PopulateOrderFields() {
+                const selMatch = findSymbolSelectOption(activeSymbolName);
+                if (selMatch) {
+                  setNativeValue(selMatch.sel, selMatch.opt.value);
+                  activeSymbolName = cleanSymbolLabel(selMatch.symbol) || activeSymbolName;
+                }
+
+                const inputs = visibleInputs();
+                let volInput = document.getElementById('volume');
+                if (volInput && !isVisible(volInput)) volInput = null;
+                if (!volInput) volInput = findOrderFieldInput(inputs, ['volume', 'lot', 'size', 'qty'], ['stop loss', 'take profit', 'comment']);
+
+                let slInput = document.getElementById('sl');
+                if (slInput && !isVisible(slInput)) slInput = null;
+                if (!slInput) slInput = findOrderFieldInput(inputs, ['sl', 'stop loss', 'stoploss'], ['volume', 'take profit', 'comment']);
+
+                let tpInput = document.getElementById('tp');
+                if (tpInput && !isVisible(tpInput)) tpInput = null;
+                if (!tpInput) tpInput = findOrderFieldInput(inputs, ['tp', 'take profit', 'takeprofit'], ['volume', 'stop loss', 'comment']);
+
+                let commentInput = document.querySelector('#comment');
+                if (commentInput && !isVisible(commentInput)) commentInput = null;
+                if (!commentInput) commentInput = findOrderFieldInput(inputs, ['comment', 'note'], ['volume', 'stop loss', 'take profit']);
+
+                const scope = findOrderScope(volInput);
                 if (volInput) {
                   setNativeValue(volInput, activeLot);
-                  maybeClampMinLotForInput(volInput, setNativeValue);
+                  await maybeAutoAdjustMinLot(volInput, setNativeValue, scope);
                 }
                 if (slInput && SL) {
                   try {
@@ -4176,7 +4329,7 @@ object WebTerminalScripts {
                 if (commentInput && COMMENT) {
                   setNativeValue(commentInput, COMMENT);
                 }
-                applyOrderDeviationIfPresent(volInput);
+                await applyOrderDeviationIfPresent(volInput);
 
                 return {
                   volInput: volInput,
@@ -4186,7 +4339,7 @@ object WebTerminalScripts {
                 };
               }
 
-              function mt5PopulateOrderFields() {
+              async function mt5PopulateOrderFields() {
                 const selMatch = findSymbolSelectOption(activeSymbolName);
                 if (selMatch) {
                   setNativeValue(selMatch.sel, selMatch.opt.value);
@@ -4226,42 +4379,15 @@ object WebTerminalScripts {
                   }
                 }
 
+                const scope = findOrderScope(volInput);
                 if (volInput) {
                   dispatchMt5TradeValue(volInput, activeLot);
-                  if (AUTO_ADJUST_MIN_LOT) {
-                    const curNum = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
-                    const minAttr = parseFloat(String(volInput.getAttribute('min') || volInput.getAttribute('aria-valuemin') || ''));
-                    if (!isNaN(curNum) && !isNaN(minAttr) && minAttr > 0 && curNum < minAttr - 0.00001) {
-                      if (AUTO_ADJUST_MIN_LOT_CAP > 0 && minAttr > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
-                        lotCapViolationError = 'Broker minimum lot (' + minAttr + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
-                      } else {
-                        const nextStr = String(minAttr);
-                        if (nextStr !== activeLot) {
-                          log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + nextStr + ' for ' + activeSymbolName, false, false);
-                          activeLot = nextStr;
-                        }
-                        dispatchMt5TradeValue(volInput, activeLot);
-                      }
-                    }
-                    if (!lotCapViolationError && verifyMT5MinimumVolume(volInput) === 'filled') {
-                      const actualStr = String(volInput.value || '').replace(/\u00A0/g, '').replace(',', '.').trim();
-                      const actualNum = parseFloat(actualStr);
-                      const updatedExpected = parseFloat(String(activeLot || '').replace(/\u00A0/g, '').replace(',', '.'));
-                      if (!isNaN(actualNum) && !isNaN(updatedExpected) && actualNum > updatedExpected + 0.00001 && actualStr) {
-                        if (AUTO_ADJUST_MIN_LOT_CAP > 0 && actualNum > AUTO_ADJUST_MIN_LOT_CAP + 0.00001) {
-                          lotCapViolationError = 'Broker minimum lot (' + actualNum + ') for ' + activeSymbolName + ' exceeds your safety cap (' + AUTO_ADJUST_MIN_LOT_CAP + ').';
-                        } else {
-                          log('Auto-adjusted lot from ' + activeLot + ' to broker minimum ' + actualStr + ' for ' + activeSymbolName, false, false);
-                          activeLot = actualStr;
-                        }
-                      }
-                    }
-                  }
+                  await maybeAutoAdjustMinLot(volInput, dispatchMt5TradeValue, scope);
                 }
                 if (slInput && SL) dispatchMt5TradeValue(slInput, SL);
                 if (tpInput && TP) dispatchMt5TradeValue(tpInput, TP);
                 if (commentInput && COMMENT) dispatchMt5TradeValue(commentInput, COMMENT);
-                applyOrderDeviationIfPresent(volInput);
+                await applyOrderDeviationIfPresent(volInput);
 
                 return {
                   volInput: volInput,
@@ -4272,55 +4398,110 @@ object WebTerminalScripts {
               }
 
               // Enables and applies configured Instant Execution deviation/slippage tolerance if exposed
-              function applyOrderDeviationIfPresent(nearInput) {
+              let deviationLoggedForRun = false;
+              async function applyOrderDeviationIfPresent(nearInput) {
                 const scope = findOrderScope(nearInput)
-                  || (nearInput && nearInput.closest && nearInput.closest('.trade-form, [role="dialog"], [class*="order"], [class*="modal"], .page-window'))
+                  || (nearInput && nearInput.closest && nearInput.closest('.trade-form, [role="dialog"], [role="alertdialog"], [class*="order" i], [class*="modal" i], .page-window'))
+                  || queryDeepAll('.trade-form, [class*="order-ticket" i], [class*="order-panel" i], [role="dialog"]').find(isRenderedVisible)
                   || null;
                 if (!scope) return false;
-                if (MAX_DEVIATION_POINTS <= 0) return false;
-                let applied = false;
 
-                const checkboxes = Array.from(scope.querySelectorAll('input[type="checkbox"], [role="checkbox"], [role="switch"]')).filter(isRenderedVisible);
-                for (let i = 0; i < checkboxes.length; i++) {
-                  const cb = checkboxes[i];
-                  if (cb.disabled || cb.getAttribute('aria-disabled') === 'true') continue;
-                  const wrap = cb.closest('label, .checkbox, .trade-input, div, tr') || cb.parentElement;
-                  const meta = (
-                    (cb.id || '') + ' ' + (cb.name || '') + ' ' +
-                    (cb.getAttribute('aria-label') || '') + ' ' +
-                    (wrap ? (wrap.innerText || wrap.textContent || '') : '')
-                  ).replace(/\s+/g, ' ').trim().toLowerCase();
-                  if (!/(?:deviation|slippage|max\s*dev)/.test(meta)) continue;
+                function scopedControls(selector) {
+                  const inScope = Array.from(scope.querySelectorAll(selector));
+                  const deep = queryDeepAll(selector).filter(n => {
+                    if (inScope.indexOf(n) >= 0) return true;
+                    return scope.contains ? scope.contains(n) : false;
+                  });
+                  return Array.from(new Set(inScope.concat(deep)));
+                }
+
+                function findDeviationToggleControls() {
+                  return scopedControls('input[type="checkbox"], [role="checkbox"], [role="switch"]').filter(cb => {
+                    if (cb.disabled || cb.getAttribute('aria-disabled') === 'true') return false;
+                    const wrap = cb.closest('label, .checkbox, .trade-input, div, tr') || cb.parentElement;
+                    const meta = (
+                      (cb.id || '') + ' ' + (cb.name || '') + ' ' +
+                      (cb.getAttribute('aria-label') || '') + ' ' +
+                      (cb.getAttribute('title') || '') + ' ' +
+                      (wrap ? (wrap.innerText || wrap.textContent || '') : '')
+                    ).replace(/\s+/g, ' ').trim().toLowerCase();
+                    return /(?:deviation|slippage|max\s*dev)/.test(meta);
+                  });
+                }
+
+                const devCheckboxes = findDeviationToggleControls();
+                if (MAX_DEVIATION_POINTS <= 0) {
+                  for (let i = 0; i < devCheckboxes.length; i++) {
+                    const cb = devCheckboxes[i];
+                    const checked = cb.type === 'checkbox' ? !!cb.checked : cb.getAttribute('aria-checked') === 'true';
+                    if (checked) {
+                      singleClick(cb);
+                      await wait(60);
+                    }
+                  }
+                  return false;
+                }
+
+                let applied = false;
+                let clickedToggle = false;
+                for (let i = 0; i < devCheckboxes.length; i++) {
+                  const cb = devCheckboxes[i];
                   const checked = cb.type === 'checkbox' ? !!cb.checked : cb.getAttribute('aria-checked') === 'true';
                   if (!checked) {
-                    singleClick(cb);
+                    if (isRenderedVisible(cb)) {
+                      singleClick(cb);
+                    } else {
+                      const clickableWrap = cb.closest && cb.closest('label, [role="checkbox"], [role="switch"]');
+                      singleClick(clickableWrap || cb);
+                    }
+                    clickedToggle = true;
                     applied = true;
                   }
                 }
 
-                const scopedInputs = Array.from(scope.querySelectorAll('input')).filter(isVisible);
-                const devInput = findOrderFieldInput(
-                  scopedInputs,
-                  ['deviation', 'slippage', 'max deviation', 'max dev'],
-                  ['volume', 'lot', 'size', 'qty', 'stop loss', 'take profit', 'comment', 'sl', 'tp', 'price']
-                );
-                if (devInput && !devInput.disabled && !devInput.readOnly) {
-                  const targetDevStr = String(MAX_DEVIATION_POINTS);
-                  const curVal = String(devInput.value || '').replace(/\s+/g, '').trim();
-                  if (curVal !== targetDevStr) {
-                    if (PLATFORM === 'MT5') {
-                      dispatchMt5TradeValue(devInput, targetDevStr);
-                    } else {
-                      setNativeValue(devInput, targetDevStr);
+                if (clickedToggle) {
+                  await wait(90);
+                }
+
+                const targetDevStr = String(MAX_DEVIATION_POINTS);
+                for (let attempt = 0; attempt < 6; attempt++) {
+                  if (isCancelled()) return applied;
+                  const scopedInputs = scopedControls('input').filter(isVisible);
+                  const devInput = findOrderFieldInput(
+                    scopedInputs,
+                    ['deviation', 'slippage', 'max deviation', 'max dev', 'points'],
+                    ['volume', 'lot', 'size', 'qty', 'stop loss', 'take profit', 'comment', 'sl', 'tp', 'price']
+                  );
+                  if (devInput && !devInput.disabled && !devInput.readOnly && devInput.getAttribute('aria-disabled') !== 'true') {
+                    const curVal = String(devInput.value || '').replace(/\s+/g, '').trim();
+                    if (curVal !== targetDevStr) {
+                      if (PLATFORM === 'MT5') {
+                        dispatchMt5TradeValue(devInput, targetDevStr);
+                      } else {
+                        setNativeValue(devInput, targetDevStr);
+                      }
+                      await wait(60);
+                      if (String(devInput.value || '').replace(/\s+/g, '').trim() !== targetDevStr) {
+                        setNativeValue(devInput, targetDevStr);
+                      }
                     }
-                    applied = true;
+                    if (!deviationLoggedForRun) {
+                      deviationLoggedForRun = true;
+                      log('Applied max deviation: ' + targetDevStr + ' points', false, false);
+                    }
+                    return true;
+                  }
+                  if (attempt < 5 && (clickedToggle || devCheckboxes.length > 0)) {
+                    await wait(65);
+                  } else {
+                    break;
                   }
                 }
                 return applied;
               }
 
-              function populateOrderFields() {
-                return PLATFORM === 'MT4' ? mt4PopulateOrderFields() : mt5PopulateOrderFields();
+              async function populateOrderFields() {
+                return PLATFORM === 'MT4' ? await mt4PopulateOrderFields() : await mt5PopulateOrderFields();
               }
 
               // Verifies active platform, order form belongs to activeSymbolName, order execution type & direction, volume (+ min/max/decrement check), SL/TP & comment
@@ -5272,7 +5453,8 @@ object WebTerminalScripts {
                   }
 
                   lotCapViolationError = '';
-                  const fields = populateOrderFields();
+                  const fields = await populateOrderFields();
+                  if (isCancelled()) return;
                   if (lotCapViolationError) {
                     await dismissBlockingDialogsAndConfirmClear(6, 1000);
                     emitTradeResult({
@@ -5315,7 +5497,8 @@ object WebTerminalScripts {
                     return;
                   }
 
-                  const refreshedFields = populateOrderFields();
+                  const refreshedFields = await populateOrderFields();
+                  if (isCancelled()) return;
                   if (lotCapViolationError) {
                     await dismissBlockingDialogsAndConfirmClear(6, 1000);
                     emitTradeResult({
@@ -5336,7 +5519,33 @@ object WebTerminalScripts {
                     log(lotCapViolationError, true, true);
                     return;
                   }
-                  const finalBtn = findOrderActionButton(DIRECTION, refreshedFields.volInput);
+                  let finalBtn = findOrderActionButton(DIRECTION, refreshedFields.volInput);
+                  if (finalBtn && AUTO_ADJUST_MIN_LOT) {
+                    const scopeForMin = findOrderScope(refreshedFields.volInput);
+                    await tryStepUpVolumeForInvalidMin(refreshedFields.volInput, finalBtn, scopeForMin);
+                    if (isCancelled()) return;
+                    if (lotCapViolationError) {
+                      await dismissBlockingDialogsAndConfirmClear(6, 1000);
+                      emitTradeResult({
+                        status: 'REJECTED',
+                        platform: PLATFORM,
+                        requestedSymbol: SYMBOL,
+                        actualSymbol: activeSymbolName,
+                        direction: DIRECTION,
+                        lot: activeLot,
+                        tradeIndex: currentTrade,
+                        tradeCount: COUNT,
+                        confirmedCount: confirmedCount,
+                        ticket: '',
+                        rawMessage: lotCapViolationError,
+                        retried: false
+                      });
+                      setPhase('ERROR', lotCapViolationError);
+                      log(lotCapViolationError, true, true);
+                      return;
+                    }
+                    finalBtn = findOrderActionButton(DIRECTION, refreshedFields.volInput);
+                  }
                   if (!finalBtn) {
                     const msg = 'Order submit control missing for ' + activeSymbolName + ' ' + DIRECTION;
                     await dismissBlockingDialogsAndConfirmClear(6, 1000);
@@ -5556,8 +5765,6 @@ object WebTerminalScripts {
 
                       async function finishAcceptedAndCleanup(summary, statusText, newTicket) {
                         confirmedCount++;
-                        setPhase('TRADE_CONFIRMED:' + currentTrade + ':' + COUNT, summary);
-                        log(summary, false, false);
 
                         const postClear = await dismissBlockingDialogsAndConfirmClear(10, 2200);
                         if (isCancelled()) return;
@@ -5597,13 +5804,12 @@ object WebTerminalScripts {
                             rawMessage: statusText || summary,
                             retried: false
                           });
-                          const finalMsg = COUNT > 1
-                            ? 'All ' + COUNT + '/' + COUNT + ' trades confirmed · ' + summary
-                            : summary;
-                          setPhase('DONE', finalMsg);
-                          log(finalMsg, false, true);
+                          setPhase('DONE', summary);
+                          log(summary, false, true);
                         } else {
-                          setPhase('TERMINAL_CLEAR:' + currentTrade + ':' + COUNT, 'Terminal clear — preparing Trade ' + (currentTrade + 1) + '/' + COUNT + '...');
+                          setPhase('TRADE_CONFIRMED:' + currentTrade + ':' + COUNT, summary);
+                          log(summary, false, false);
+                          setPhase('TERMINAL_CLEAR:' + currentTrade + ':' + COUNT, '');
                           schedule(runNextTrade, 2000);
                         }
                       }
@@ -5821,7 +6027,7 @@ object WebTerminalScripts {
               async function startPlatformSymbolDiscovery() {
                 if (isCancelled()) return;
 
-                setPhase('SYMBOL_SEARCHING', 'Checking previous terminal dialogs before ' + SYMBOL + '...');
+                setPhase('SYMBOL_SEARCHING', 'Searching ' + SYMBOL + ' on ' + PLATFORM + '...');
 
                 // Ensure any stale order-entry or result/rejection modal from a previous signal is cleared first
                 // (never closing open broker positions or pending orders).

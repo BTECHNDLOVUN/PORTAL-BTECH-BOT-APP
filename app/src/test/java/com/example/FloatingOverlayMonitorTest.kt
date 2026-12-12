@@ -481,4 +481,70 @@ class FloatingOverlayMonitorTest {
         assertNotNull(sigCustom)
         assertEquals("VIP-CHANNEL", sigCustom!!.toSignalRequest("BTECH SCALPER V2.3").comment)
     }
+
+    @Test
+    fun `schedule window matching handles daytime, overnight, paused, manual, and exact date windows`() {
+        val dailyDaytime = com.example.model.RobotScheduleConfig(
+            enabled = true,
+            mode = com.example.model.RobotScheduleMode.AUTO,
+            startHour = 8,
+            startMinute = 0,
+            stopHour = 17,
+            stopMinute = 0,
+            repeatDaily = true,
+        )
+
+        fun timeAt(hour: Int, minute: Int, dayOfMonth: Int = 12): Long =
+            java.util.Calendar.getInstance().apply {
+                set(2026, java.util.Calendar.DECEMBER, dayOfMonth, hour, minute, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+
+        assertTrue(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dailyDaytime, timeAt(8, 0)))
+        assertTrue(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dailyDaytime, timeAt(12, 30)))
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dailyDaytime, timeAt(17, 0)))
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dailyDaytime, timeAt(7, 59)))
+
+        val paused = dailyDaytime.copy(enabled = false)
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(paused, timeAt(12, 30)))
+
+        val manual = dailyDaytime.copy(mode = com.example.model.RobotScheduleMode.MANUAL)
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(manual, timeAt(12, 30)))
+
+        val overnight = dailyDaytime.copy(startHour = 22, startMinute = 30, stopHour = 6, stopMinute = 15)
+        assertTrue(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(overnight, timeAt(23, 0)))
+        assertTrue(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(overnight, timeAt(3, 45)))
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(overnight, timeAt(6, 15)))
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(overnight, timeAt(14, 0)))
+
+        val dated = dailyDaytime.copy(repeatDaily = false, specificDateMillis = timeAt(0, 0, dayOfMonth = 15))
+        assertTrue(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dated, timeAt(10, 0, dayOfMonth = 15)))
+        assertFalse(com.example.service.RobotScheduleManager.isCurrentlyWithinWindow(dated, timeAt(10, 0, dayOfMonth = 16)))
+    }
+
+    @Test
+    fun `trade script cleans confirmation logs and supports async min-lot stepping and deviation`() {
+        val script = WebTerminalScripts.buildTradeScript(
+            symbol = "XAUUSD",
+            direction = "BUY",
+            lot = "0.01",
+            stopLoss = "",
+            takeProfit = "",
+            comment = "BTECH SCALPER V2.3",
+            tradeCount = 2,
+            platform = "MT5",
+            broker = "Exness",
+            server = "Exness-MT5Trial9",
+            autoAdjustMinLot = true,
+            autoAdjustMinLotMaxCap = "0.10",
+            maxDeviationPoints = 35,
+        )
+        assertFalse(script.contains("Terminal clear — preparing Trade"))
+        assertFalse(script.contains("'All ' + COUNT + '/' + COUNT + ' trades confirmed"))
+        assertFalse(script.contains("Waiting for WebSocket recovery"))
+        assertFalse(script.contains("waiting for Accept price button"))
+        assertTrue(script.contains("parseBrokerMinLotFromOrderForm"))
+        assertTrue(script.contains("tryStepUpVolumeForInvalidMin"))
+        assertTrue(script.contains("async function applyOrderDeviationIfPresent"))
+    }
 }

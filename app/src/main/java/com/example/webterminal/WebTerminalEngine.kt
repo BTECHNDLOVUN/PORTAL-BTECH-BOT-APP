@@ -2383,7 +2383,7 @@ class WebTerminalEngine private constructor(private val appContext: Context) {
                     label = executingLabel,
                     progress = (0.78f + frac).coerceAtMost(0.98f),
                     headerStatus = hdr,
-                    detail = detail,
+                    detail = null,
                 )
             }
             upper == "SUBMIT" -> OverlayStateBus.updateDynamicStep(

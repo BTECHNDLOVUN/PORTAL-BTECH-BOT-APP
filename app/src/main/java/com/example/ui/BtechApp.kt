@@ -367,10 +367,19 @@ fun BtechApp(viewModel: BtechViewModel = viewModel()) {
                                     onSelectNavStyle = viewModel::setNavStyle,
                                     onSelectBubbleGlowStyle = viewModel::setBubbleGlowStyle,
                                     onToggleAutoAdjustMinLot = viewModel::setAutoAdjustMinLot,
-                                    onSetAutoAdjustMinLotMaxCap = viewModel::setAutoAdjustMinLotMaxCap,
-                                    onSetMaxDeviationPoints = viewModel::setMaxDeviationPoints,
+                                    onSetAutoAdjustMinLotMaxCap = { cap -> viewModel.setAutoAdjustMinLotMaxCap(cap, silent = false) },
+                                    onAutoApplyMinLotMaxCap = { cap -> viewModel.setAutoAdjustMinLotMaxCap(cap, silent = true) },
+                                    onSetMaxDeviationPoints = { pts -> viewModel.setMaxDeviationPoints(pts, silent = false) },
+                                    onAutoApplyMaxDeviationPoints = { pts -> viewModel.setMaxDeviationPoints(pts, silent = true) },
                                     onSetBubbleTapOpensApp = viewModel::setBubbleTapOpensApp,
                                     onSaveRobotSchedule = viewModel::saveRobotSchedule,
+                                    onRequestOverlayPermission = {
+                                        val intent = android.content.Intent(
+                                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            android.net.Uri.parse("package:${context.packageName}"),
+                                        ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                        context.startActivity(intent)
+                                    },
                                 )
                             }
 

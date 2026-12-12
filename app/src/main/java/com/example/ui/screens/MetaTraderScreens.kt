@@ -141,15 +141,14 @@ fun MetaBrokerListScreen(
 private fun BrokerRow(broker: BrokerInfo, onClick: () -> Unit) {
     val extra = LocalBtechColors.current
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
             .testTag("broker_row_${broker.id}"),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (extra.isDark) 1.dp else 2.dp,
+        shadowElevation = if (extra.isDark) 3.dp else 5.dp,
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -264,7 +263,8 @@ fun BrokerLoginScreen(
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
                 shape = RoundedCornerShape(14.dp),
-                color = extra.surface2,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = if (extra.isDark) 2.dp else 4.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),

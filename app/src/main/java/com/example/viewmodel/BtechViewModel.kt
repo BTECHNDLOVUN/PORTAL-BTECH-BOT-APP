@@ -169,6 +169,12 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
                 syncOverlayMetadata()
                 if (saved.hasRobot && saved.robotSchedule.enabled && saved.robotSchedule.mode == com.example.model.RobotScheduleMode.AUTO) {
                     RobotScheduleManager.applySchedule(getApplication(), saved.robotSchedule)
+                    if (!OverlayStateBus.snapshot.value.isRunning &&
+                        RobotScheduleManager.isCurrentlyWithinWindow(saved.robotSchedule) &&
+                        BtechOverlayService.canDrawOverlays(getApplication())
+                    ) {
+                        startOverlayServiceInternal()
+                    }
                 }
             }
         }
@@ -1102,26 +1108,32 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setAutoAdjustMinLotMaxCap(cap: String) {
+    fun setAutoAdjustMinLotMaxCap(cap: String, silent: Boolean = false) {
         val trimmed = cap.trim()
         val parsed = trimmed.toDoubleOrNull()
         val normalized = if (parsed != null && parsed > 0.0) trimmed else ""
+        if (normalized == _uiState.value.autoAdjustMinLotMaxCap && silent) return
         viewModelScope.launch { repo.setAutoAdjustMinLotMaxCap(normalized) }
         OverlayStateBus.updateSnapshot { it.copy(autoAdjustMinLotMaxCap = normalized) }
-        showToast(
-            if (normalized.isEmpty()) "Auto lot safety cap: No limit"
-            else "Auto lot safety cap: max $normalized lots"
-        )
+        if (!silent) {
+            showToast(
+                if (normalized.isEmpty()) "Auto lot safety cap: No limit"
+                else "Auto lot safety cap: max $normalized lots"
+            )
+        }
     }
 
-    fun setMaxDeviationPoints(points: Int) {
+    fun setMaxDeviationPoints(points: Int, silent: Boolean = false) {
         val clamped = points.coerceIn(0, 500)
+        if (clamped == _uiState.value.maxDeviationPoints && silent) return
         viewModelScope.launch { repo.setMaxDeviationPoints(clamped) }
         OverlayStateBus.updateSnapshot { it.copy(maxDeviationPoints = clamped) }
-        showToast(
-            if (clamped == 0) "Max deviation: Off (exact price)"
-            else "Max deviation set to $clamped points"
-        )
+        if (!silent) {
+            showToast(
+                if (clamped == 0) "Max deviation: Off (exact price)"
+                else "Max deviation set to $clamped points"
+            )
+        }
     }
 
     fun setBubbleTapOpensApp(opensApp: Boolean) {
@@ -1136,11 +1148,29 @@ class BtechViewModel(application: Application) : AndroidViewModel(application) {
     fun saveRobotSchedule(schedule: RobotScheduleConfig) {
         viewModelScope.launch { repo.saveRobotSchedule(schedule) }
         RobotScheduleManager.applySchedule(getApplication(), schedule)
+        if (schedule.enabled && schedule.mode == com.example.model.RobotScheduleMode.AUTO) {
+            if (!BtechOverlayService.canDrawOverlays(getApplication())) {
+                _uiState.update { it.copy(showOverlayPermissionPrompt = true) }
+            } else if (
+                RobotScheduleManager.isCurrentlyWithinWindow(schedule) &&
+                _uiState.value.hasRobot &&
+                !_uiState.value.isRunning
+            ) {
+                startOverlayServiceInternal()
+            }
+        }
+        val needsExactPerm = schedule.enabled &&
+            schedule.mode == com.example.model.RobotScheduleMode.AUTO &&
+            !RobotScheduleManager.canScheduleExactAlarms(getApplication())
         val msg = when {
             schedule.mode == com.example.model.RobotScheduleMode.MANUAL ->
                 "Robot schedule set to Manual (Start/Stop yourself)"
             !schedule.enabled ->
                 "Auto schedule saved (currently paused)"
+            needsExactPerm -> {
+                val window = "${RobotScheduleManager.formatTime(schedule.startHour, schedule.startMinute)} - ${RobotScheduleManager.formatTime(schedule.stopHour, schedule.stopMinute)}"
+                "Auto schedule saved ($window) — allow Exact Alarms below for locked-screen timing"
+            }
             else -> {
                 val window = "${RobotScheduleManager.formatTime(schedule.startHour, schedule.startMinute)} - ${RobotScheduleManager.formatTime(schedule.stopHour, schedule.stopMinute)}"
                 val cadence = if (schedule.repeatDaily) "Daily" else RobotScheduleManager.formatDate(schedule.specificDateMillis)
