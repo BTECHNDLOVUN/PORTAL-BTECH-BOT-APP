@@ -3979,6 +3979,7 @@ object WebTerminalScripts {
                 const combinedText = (text || '') + '\n' + collectTradeRowText();
                 const newTicket = extractFirstNewTicket(combinedText, prevTickets);
                 const dirWord = DIRECTION === 'SELL' ? 'sell' : 'buy';
+                const symEsc = activeSymbolName.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\${'$'}&');
                 const detailRe = new RegExp('(#\\d{4,})[^\\n]{0,35}\\b(buy|sell)\\b[^\\n]{0,35}\\b([\\d.]+)\\b[^\\n]{0,25}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i');
                 const detailMatch = combinedText.match(detailRe);
                 if (detailMatch && !prevTickets.has(detailMatch[1]) && isValidTicketToken(detailMatch[1])) {
@@ -3990,7 +3991,9 @@ object WebTerminalScripts {
                 const pxMatch = cleanStatus.match(/\bat\s+(\d[\d.,]*(?:\s\d{3}[\d.,]*)*)/i) ||
                   (ticketToken
                     ? combinedText.match(new RegExp(ticketToken + '[^\\n]{0,80}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i'))
-                    : combinedText.match(new RegExp(activeSymbolName.replace(/[.*+?^${'$'}{}()|[\]\\]/g, '\\${'$'}&') + '[^\\n]{0,40}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i')));
+                    : null) ||
+                  combinedText.match(new RegExp(symEsc + '[^\\n]{0,40}\\bat\\s+(\\d[\\d.,]*(?:\\s\\d{3}[\\d.,]*)*)', 'i')) ||
+                  combinedText.match(new RegExp('\\b' + symEsc + '\\b[^\\n]{0,30}\\b(?:buy|sell)\\b[^\\n]{0,25}\\b(\\d+[.,]\\d{1,6})\\b', 'i'));
                 const pxSuffix = (pxMatch && pxMatch[1]) ? (' at ' + cleanPriceString(pxMatch[1])) : '';
                 if (ticketToken) {
                   return 'Trade ' + tradeIdx + '/' + COUNT + ' confirmed · ' + ticketToken + ' ' + dirWord + ' ' + activeLot + ' ' + activeSymbolName + pxSuffix;
@@ -4098,31 +4101,6 @@ object WebTerminalScripts {
                   ? 'filled'
                   : 'loading:minimum_volume_not_ready';
               }
-
-              // RoboTrader Part 2 E MT4 field-setting path (#volume, #sl click->'0'->change->value, #tp, #comment)
-              function mt4PopulateOrderFields() {
-                const selMatch = findSymbolSelectOption(activeSymbolName);
-                if (selMatch) {
-                  setNativeValue(selMatch.sel, selMatch.opt.value);
-                  activeSymbolName = cleanSymbolLabel(selMatch.symbol) || activeSymbolName;
-                }
-
-                const inputs = visibleInputs();
-                let volInput = document.getElementById('volume');
-                if (volInput && !isVisible(volInput)) volInput = null;
-                if (!volInput) volInput = findOrderFieldInput(inputs, ['volume', 'lot', 'size', 'qty'], ['stop loss', 'take profit', 'comment']);
-
-                let slInput = document.getElementById('sl');
-                if (slInput && !isVisible(slInput)) slInput = null;
-                if (!slInput) slInput = findOrderFieldInput(inputs, ['sl', 'stop loss', 'stoploss'], ['volume', 'take profit', 'comment']);
-
-                let tpInput = document.getElementById('tp');
-                if (tpInput && !isVisible(tpInput)) tpInput = null;
-                if (!tpInput) tpInput = findOrderFieldInput(inputs, ['tp', 'take profit', 'takeprofit'], ['volume', 'stop loss', 'comment']);
-
-                let commentInput = document.querySelector('#comment');
-                if (commentInput && !isVisible(commentInput)) commentInput = null;
-                if (!commentInput) commentInput = findOrderFieldInput(inputs, ['comment', 'note'], ['volume', 'stop loss', 'take profit']);
 
               function parseVolumeNumeric(raw) {
                 const cleaned = String(raw || '').replace(/\u00A0/g, '').replace(/,/g, '.').trim();
@@ -5579,7 +5557,6 @@ object WebTerminalScripts {
                     for (let waitConn = 0; waitConn < 8 && preError && isTransientNoConnectionText(preError); waitConn++) {
                       if (isCancelled()) return;
                       if (waitConn === 0) {
-                        log('Terminal showing transient No connection — waiting for WebSocket recovery...', false, false);
                         try {
                           window.dispatchEvent(new Event('online'));
                           window.dispatchEvent(new Event('focus'));
@@ -5854,16 +5831,12 @@ object WebTerminalScripts {
                         if (dialogBrokerErr && isBrokerErrorText(dialogBrokerErr)) {
                           if (isPureRequoteStatusText(dialogBrokerErr) && requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
                             requoteWaitTicks++;
-                            if (requoteWaitTicks === 1) {
-                              log('Requote detected — waiting for Accept price button...', false, false);
-                            }
                             schedule(pollConfirmation, 320);
                             return;
                           }
                           if (isTransientNoConnectionStatus(dialogBrokerErr) && noConnWaitTicks < 8) {
                             noConnWaitTicks++;
                             if (noConnWaitTicks === 1) {
-                              log('Terminal reported No connection during confirmation — waiting for WebSocket recovery...', false, false);
                               try {
                                 window.dispatchEvent(new Event('online'));
                                 window.dispatchEvent(new Event('focus'));
@@ -5881,16 +5854,12 @@ object WebTerminalScripts {
                         if (statusText && isBrokerErrorText(statusText)) {
                           if (isPureRequoteStatusText(statusText) && requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
                             requoteWaitTicks++;
-                            if (requoteWaitTicks === 1) {
-                              log('Requote detected — waiting for Accept price button...', false, false);
-                            }
                             schedule(pollConfirmation, 320);
                             return;
                           }
                           if (isTransientNoConnectionStatus(statusText) && noConnWaitTicks < 8) {
                             noConnWaitTicks++;
                             if (noConnWaitTicks === 1) {
-                              log('Terminal reported No connection during confirmation — waiting for WebSocket recovery...', false, false);
                               try {
                                 window.dispatchEvent(new Event('online'));
                                 window.dispatchEvent(new Event('focus'));
@@ -5914,9 +5883,6 @@ object WebTerminalScripts {
                             if ((term === 'requote' || term === 'price changed' || isPureRequoteStatusText(snippet)) &&
                               requoteAcceptCount < MAX_REQUOTE_ACCEPTS && requoteWaitTicks < 4) {
                               requoteWaitTicks++;
-                              if (requoteWaitTicks === 1) {
-                                log('Requote detected — waiting for Accept price button...', false, false);
-                              }
                               schedule(pollConfirmation, 320);
                               return;
                             }
